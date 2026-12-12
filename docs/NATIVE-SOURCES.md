@@ -14,4 +14,4 @@ Extract the included `termux-packages` archive on a supported Linux build host a
 
 The `sources.json` in the bundle lists source URLs and SHA-256 hashes. Full upstream copyright/license texts remain in the source archives and the APK's `assets/notices/` directory. The shell's MIT license does not replace those licenses.
 
-Ubuntu Base and Node archives are **not distributed inside the public APK**. On first installation they are fetched from the upstream or selected mirror and checked against the pinned hashes. Ubuntu package copyright files remain under `/usr/share/doc/`; Node's full license is `/opt/node/LICENSE`. Subsequent Harness updates leave this base and all user project directories intact.
+Ubuntu Base and Node archives are downloaded from upstream or the selected mirror on first installation and checked against the pinned hashes. Ubuntu package copyright files remain under `/usr/share/doc/`. Node's full license is `/opt/node/LICENSE`. A Harness update can fetch a new pinned Node archive alongside the original installation. Each Harness slot uses its corresponding Node version. The Ubuntu base and user project directories are preserved.

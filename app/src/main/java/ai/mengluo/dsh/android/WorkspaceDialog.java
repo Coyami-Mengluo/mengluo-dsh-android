@@ -33,7 +33,7 @@ final class WorkspaceDialog {
         LinearLayout content = ui.column(24); content.setTag("storage-settings");
         content.addView(ui.text(allowed ? "已允许所有文件访问" : "尚未授权手机文件访问", 18, true));
         ui.gap(content, 10);
-        content.addView(ui.caption("项目位置由 Harness 选择，客户端不再限定单个文件夹。授权后可在 Harness 中浏览、创建和切换手机公共目录中的项目。"));
+        content.addView(ui.caption("授权后可在 Harness 中打开或新建手机公共目录里的项目。不授权也能使用应用内项目和导入导出功能。"));
         TextView path = ui.caption("手机内部存储：" + engine.workspaces.sharedRoot.getPath());
         path.setTextIsSelectable(true); content.addView(path); ui.gap(content, 12);
         Button permission = ui.button(allowed ? "管理文件权限" : "授权文件访问", R.drawable.ic_workspace, true, this::permissions);
@@ -43,15 +43,15 @@ final class WorkspaceDialog {
             toast("路径已复制，可在 Harness 的项目选择器中打开");
         }), new LinearLayout.LayoutParams(-1, -2));
         ui.gap(content, 12);
-        content.addView(ui.caption("原项目、聊天与运行环境不搬动；/workspace 仍指向应用内工作区。不授权也可继续使用应用内项目和导入 / 导出。"));
-        content.addView(ui.caption("授权会开放系统允许的公共文件，代码和插件也可访问这些文件；其他 App 私有数据仍受系统保护。不会自动开启 Harness 的「完全访问」模式。"));
+        content.addView(ui.caption("原项目、聊天和运行环境不变，/workspace 仍指向应用内工作区。"));
+        content.addView(ui.caption("代码和插件也能读写公共文件，其他应用的私有数据仍受保护。授权不会开启「完全访问」或获取 Root 权限。"));
         ScrollView scroll = new ScrollView(activity); scroll.addView(content);
         show(new MaterialAlertDialogBuilder(activity).setTitle("手机文件访问").setView(scroll).setPositiveButton("关闭", null).create());
     }
     private void permissions() {
         if (engine.busy || engine.checkingSource) { toast("请等待当前操作完成后调整文件权限"); return; }
         show(new MaterialAlertDialogBuilder(activity).setTitle(engine.workspaces.hasAccess() ? "管理手机文件权限" : "允许访问手机公共文件？")
-            .setMessage("你将在系统设置中管理「所有文件访问」。授权后，Harness、代码和插件可读写系统允许的公共文件，不限于某个项目；请只运行可信代码。\n\n修改权限时系统可能结束 App，请先保存文件并结束正在运行的任务。不会获得 Root，也不会自动修改 Harness 的运行权限。")
+            .setMessage("开启「所有文件访问」后，Harness 和插件可读写项目以外的公共文件，请只运行可信代码。\n\n更改权限可能导致应用关闭，请先保存文件并结束任务。")
             .setNegativeButton("取消", null).setPositiveButton("去系统设置", (d, which) -> {
                 try {
                     waitingForPermission = true; dismiss();

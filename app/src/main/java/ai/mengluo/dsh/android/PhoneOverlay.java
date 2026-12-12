@@ -173,7 +173,7 @@ final class PhoneOverlay {
             body.setFocusableInTouchMode(true); body.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         } else if (reviewing) {
             ScrollView scroll = new ScrollView(context); LinearLayout details = ui.column(0);
-            details.addView(ui.caption("本次任务的近期对话与操作记录；长消息显示摘要。"));
+            details.addView(ui.caption("仅显示近期对话，长消息显示摘要。"));
             conversationText = ui.text(control.progress.conversation(), 14, false); details.addView(conversationText);
             details.addView(ui.caption("操作记录"));
             stepsText = ui.text(control.progress.steps(), 12, false); details.addView(stepsText);
@@ -185,7 +185,7 @@ final class PhoneOverlay {
             ScrollView scroll = new ScrollView(context); LinearLayout details = ui.column(0);
             details.addView(ui.text(confirmation, 13, false));
             boolean informationalAsk = confirmation.startsWith("需要你确认：");
-            details.addView(ui.caption(informationalAsk ? "同意后继续当前任务；不同意或要结束，请点停止。" : "请核对这一次敏感或不确定的操作。确认只对当前动作有效。"));
+            details.addView(ui.caption(informationalAsk ? "同意后继续，不同意请点「停止」。" : "请核对操作，确认仅对这一步有效。"));
             Button approve = ui.button(informationalAsk ? "同意并继续" : "确认这次操作", 0, true, control::approveAction); approve.setFilterTouchesWhenObscured(true); details.addView(approve);
             scroll.addView(details);
             body.addView(scroll, new LinearLayout.LayoutParams(-1, Math.max(ui.dp(80), Math.min(ui.dp(240), safeBounds().height() - ui.dp(100)))));

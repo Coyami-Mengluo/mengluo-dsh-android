@@ -43,7 +43,7 @@ public final class PhoneCaptureService extends Service {
             notifications.createNotificationChannel(new NotificationChannel("phone-capture", "手机截图", NotificationManager.IMPORTANCE_LOW));
             PendingIntent stop = PendingIntent.getService(this, 732, new Intent(this, PhoneCaptureService.class).setAction(PhoneControl.STOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification notification = new Notification.Builder(this, "phone-capture").setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("MengLuo · 手机截图已授权").setContentText("仅在模型请求时读取截图；停止操作会结束屏幕共享。")
+                .setContentTitle("MengLuo · 手机截图已授权").setContentText("仅按需截图，停止操作即结束共享。")
                 .setOngoing(true).addAction(new Notification.Action.Builder(null, "停止手机操作", stop).build()).build();
             startForeground(732, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
             Intent data = intent.getParcelableExtra("grant");

@@ -56,7 +56,7 @@ final class ProjectFolderExporter {
         show(new MaterialAlertDialogBuilder(activity).setTitle(relative.isEmpty() ? "导出整个项目" : "导出当前文件夹")
             .setItems(new String[]{"保存为手机文件夹…", "打包为 ZIP…"}, (dialog, index) ->
                 show(new MaterialAlertDialogBuilder(activity).setTitle(index == 0 ? "导出文件夹" : "导出 ZIP")
-                    .setMessage("保留子目录、空文件夹和隐藏文件；符号链接、运行环境及特殊文件会跳过并列出。\n\n建议暂停项目写入后导出，可保存到 Documents/MengLuo。不会移动原项目或覆盖已有文件夹；分享前请检查隐私内容。")
+                    .setMessage("导出会保留子目录、空文件夹和隐藏文件，跳过符号链接、运行环境和特殊文件。请先暂停写入，分享前检查隐私内容。")
                     .setNegativeButton("取消", null).setPositiveButton("选择保存位置", (d, which) -> pick(project, relative, index == 0 ? TREE : ZIP))))
             .setNegativeButton("取消", null));
     }
@@ -131,7 +131,7 @@ final class ProjectFolderExporter {
                 complete = true; resultText = "已保存：" + location + "\n\n" + plan.summary();
             } catch (Exception error) {
                 resultText = RuntimePolicy.redact(String.valueOf(error.getMessage()))
-                    + "\n\n原项目未修改。所选位置可能保留未完成的副本；文件夹中的 .incomplete 标记表示导出未完成。";
+                    + "\n\n原项目未修改，保存位置可能留有不完整的副本。带 .incomplete 标记的文件夹未导出完成。";
             } finally { if (temporary != null) try { Files.deleteIfExists(temporary.toPath()); } catch (IOException ignored) { } }
             String result = resultText; boolean success = complete;
             activity.runOnUiThread(() -> {

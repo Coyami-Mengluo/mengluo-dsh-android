@@ -30,7 +30,7 @@ final class DocumentTreeExport implements ProjectExport.Sink {
         // A text/plain request can make Android append .txt and change our marker name.
         marker = create(root, ".mengluo-export-" + unique + ".incomplete", "application/octet-stream");
         try (OutputStream output = open(marker)) {
-            output.write("导出尚未完成。若导出中止，这个文件夹可能只有部分内容；App 内原项目未修改。成功后此标记会自动删除。\n".getBytes(StandardCharsets.UTF_8));
+            output.write("导出尚未完成，文件可能不全，原项目不受影响。完成后会自动删除此标记。\n".getBytes(StandardCharsets.UTF_8));
         }
     }
     private Uri create(Uri parent, String name, String type) throws IOException {
@@ -39,7 +39,7 @@ final class DocumentTreeExport implements ProjectExport.Sink {
             throw new IOException("保存位置无法创建：" + name);
         try (Cursor cursor = resolver.query(created, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
             if (cursor == null || !cursor.moveToFirst() || !name.equals(cursor.getString(0)))
-                throw new IOException("保存位置无法保留文件名（可能重名或不支持字符），请改用 ZIP：" + name);
+                throw new IOException("无法保留原文件名，请改用 ZIP 导出：" + name);
         }
         return created;
     }
@@ -62,6 +62,6 @@ final class DocumentTreeExport implements ProjectExport.Sink {
         return open(create(parent(path), leaf(path), "application/octet-stream"));
     }
     void finish() throws IOException {
-        if (!DocumentsContract.deleteDocument(resolver, marker)) throw new IOException("文件已复制，但保存位置未能移除未完成标记，请检查导出目录");
+        if (!DocumentsContract.deleteDocument(resolver, marker)) throw new IOException("文件已复制，但未能删除 .incomplete 标记，请检查导出目录");
     }
 }

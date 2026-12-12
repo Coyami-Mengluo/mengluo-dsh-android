@@ -3,6 +3,7 @@ plugins { id 'com.android.application' }
 def runtimeAbi = providers.gradleProperty('runtimeAbi').orElse('x86_64').get()
 if (!(runtimeAbi in ['x86_64', 'arm64-v8a'])) throw new GradleException('Unsupported runtimeAbi')
 def runtimeStage = rootProject.file(".tools/runtime/${runtimeAbi}")
+def runtimeLock = rootProject.file(runtimeAbi == 'arm64-v8a' ? 'runtime-lock.arm64-v8a.json' : 'runtime-lock.json')
 // Keep the tested emulator APK/output and the phone APK/output independent.
 if (runtimeAbi == 'arm64-v8a') layout.buildDirectory.set(file('build-arm64'))
 
@@ -26,8 +27,8 @@ android {
         applicationId 'ai.mengluo.dsh.android'
         minSdk 30
         targetSdk 35
-        versionCode providers.gradleProperty('clientVersionCode').orElse('16').get().toInteger()
-        versionName providers.gradleProperty('clientVersionName').orElse('1.0.2').get()
+        versionCode providers.gradleProperty('clientVersionCode').orElse('17').get().toInteger()
+        versionName providers.gradleProperty('clientVersionName').orElse('1.0.3').get()
         ndk { abiFilters runtimeAbi }
         buildConfigField 'String', 'RUNTIME_ABI', "\"${runtimeAbi}\""
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
@@ -49,18 +50,20 @@ android {
 tasks.register('stageCommonAssets', Copy) {
     from('src/main/assets') { exclude 'runtime/**' }
     into(new File(runtimeStage, 'assets'))
-    doFirst {
-        def manifestFile = new File(runtimeStage, 'assets/runtime/manifest.json')
-        if (!manifestFile.isFile()) throw new GradleException("Run node scripts/prepare-runtime.mjs ${runtimeAbi} first")
-        def manifest = new groovy.json.JsonSlurper().parse(manifestFile)
-        if (manifest.abi != runtimeAbi) throw new GradleException('Runtime asset ABI mismatch')
-    }
 }
 tasks.register('stagePublicAssets', Sync) {
     dependsOn('stageCommonAssets', 'collectLibraryNotices')
-    from(new File(runtimeStage, 'assets')) { exclude 'runtime/*.tgz', 'runtime/*.xz' }
+    // Native staging can outlive a Node upgrade. Always package the tracked lock for this ABI.
+    from(new File(runtimeStage, 'assets')) { exclude 'runtime/**' }
+    from(runtimeLock) { into 'runtime'; rename { 'manifest.json' } }
     from(layout.buildDirectory.dir('generated/licensing')) { into 'notices' }
     into(layout.buildDirectory.dir('generated/publicAssets'))
+    doFirst {
+        def manifest = new groovy.json.JsonSlurper().parse(runtimeLock)
+        if (manifest.abi != runtimeAbi) throw new GradleException('Runtime asset ABI mismatch')
+        if (!manifest.native.every { new File(runtimeStage, "jniLibs/${runtimeAbi}/${it.name}").isFile() })
+            throw new GradleException("Run node scripts/prepare-runtime.mjs ${runtimeAbi} first")
+    }
 }
 tasks.register('collectLibraryNotices') {
     inputs.files(configurations.releaseRuntimeClasspath)

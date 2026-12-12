@@ -19,7 +19,8 @@
 - Harness 启动、页面就绪、进程退出码、停止请求及启动超时写入持久日志。导出测试使用独立临时日志，不向实际运行历史写入填充数据；不自动清除已有历史日志。
 - 进程输出在读入时按行限长（24 Ki 字符），超长行整体省略并记录固定警告，避免拆分凭据后绕过脱敏；后续普通日志与就绪地址仍正常处理。没有换行的持续输出也不会无限积累。
 - 启动/执行命令时刷新 Android 当前网络的 DNS；断网时保留已有解析配置，没有旧配置则写入无服务器的注释文件，不阻止本地服务或命令。网络请求仍可能失败，恢复网络后再次启动或执行命令会刷新解析配置，不内置第三方 DNS。
-- 配套 pnpm 读取包的 `packageManager`；未声明时使用记录的默认版本。Node 是基础环境版本（当前 24.19.0）；使用 `--engine-strict` 和实际启动测试拒绝不兼容候选。此版不自动升级 Node/Ubuntu，也不承诺兼容官方所有历史/未来版本。
+- 配套 pnpm 读取包的 `packageManager`，未声明时使用记录的默认版本。保留 `--engine-strict` 和实际启动测试，不兼容的候选不会切换。
+- 1.0.3 在安装或切换 Harness 时按当前 ABI 清单准备 Node.js 24.24.0，下载后核对 SHA-256。已有旧环境时，新 Node.js 独立解压，安装和启动测试通过后才与 Harness 一并启用。原有记录继续使用原来的 `/opt/node`，回退会恢复对应环境。仅更新 APK 或启动原版本不会触发下载。
 - 原子状态在切换时立即同步落盘，不依赖正常退出 App。旧 schema 2 安装记录直接读取，无需重装。保留上一版运行程序，但不回退官方已修改的用户数据；降级前导出重要文件。
 - 失败的候选不会成为 active。当前不自动清理旧/失败槽位，以避免误删；长期反复安装会占用额外空间。
 
@@ -50,8 +51,8 @@
 构建命令示例：
 
 ```powershell
-./scripts/build-release.ps1 -Abi arm64-v8a -SigningConfig <本地签名JSON> -VersionName 1.0.2 -VersionCode 16
-./scripts/build-release.ps1 -Abi x86_64 -SigningConfig <本地签名JSON> -VersionName 1.0.2 -VersionCode 16
+./scripts/build-release.ps1 -Abi arm64-v8a -SigningConfig <本地签名JSON> -VersionName 1.0.3 -VersionCode 17
+./scripts/build-release.ps1 -Abi x86_64 -SigningConfig <本地签名JSON> -VersionName 1.0.3 -VersionCode 17
 ```
 
 签名 JSON 字段：`keystore`（绝对路径）、`storePassword`、`keyAlias`、`keyPassword`。脚本仅通过当前进程环境传给 Gradle，不把密码写进源码。妥善离线备份密钥；丢失或更换签名会破坏覆盖安装和内置更新兼容性。其他贡献者需使用自己的密钥、包名与更新源，不能向原项目用户分发换签名的更新。

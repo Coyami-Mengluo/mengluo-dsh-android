@@ -124,52 +124,26 @@ final class Engine {
                 RegistryClient.Release release = RegistryClient.official(targetVersion, cancellation);
                 RegistryClient.checkVersion(source, RegistryClient.NAME, targetVersion, cancellation);
                 cancelled(epoch);
-                File runtime = rootfs.getParentFile(); runtime.mkdirs();
-                if (!new File(rootfs, "opt/node/bin/node").isFile()) {
-                    if (rootfs.exists() && !rootfs.renameTo(new File(runtime, "incomplete-" + System.currentTimeMillis())))
-                        throw new IOException("无法保留未完成的运行环境；工作区未修改");
-                    File staging = new File(runtime, "staging-" + System.currentTimeMillis()); staging.mkdirs();
-                    JSONObject manifest;
-                    try (InputStream input = context.getAssets().open("runtime/manifest.json")) {
-                        manifest = new JSONObject(new String(IO.bytes(input), StandardCharsets.UTF_8));
-                    }
-                    if (!BuildConfig.RUNTIME_ABI.equals(manifest.getString("abi"))) throw new IOException("安装包运行架构不匹配");
-                    JSONArray assets = manifest.getJSONArray("assets");
-                    for (int i = 0; i < assets.length(); i++) {
-                        cancelled(epoch);
-                        JSONObject asset = assets.getJSONObject(i);
-                        String name = asset.getString("name");
-                        File copy = RuntimeAssets.obtain(context.getCacheDir(), asset, source, progress, cancellation);
-                        cancelled(epoch);
-                        progress.accept("校验并解压 " + name);
-                        ArchiveInstaller.verify(copy, asset.getString("sha256"), cancellation);
-                        File destination = name.startsWith("node") ? new File(staging, "opt/node") : staging;
-                        destination.mkdirs();
-                        ArchiveInstaller.extract(copy, destination, name.startsWith("node") ? 1 : 0, progress, cancellation);
-                        cancelled(epoch);
-                        copy.delete();
-                    }
-                    cancelled(epoch);
-                    if (!staging.renameTo(rootfs)) throw new IOException("无法保存基础运行环境");
-                }
-                prepareDirectories();
-                progress.accept("检查本机 Node 和 Bash");
-                run(List.of("/opt/node/bin/node", "-e", "console.log('node='+process.version+' platform='+process.platform+' arch='+process.arch)"), 30, epoch);
+                String nodeKey = prepareRuntime(source, progress, cancellation);
+                progress.accept("检查 Node.js");
+                run(List.of("/opt/node/bin/node", "-e",
+                    "console.log('node='+process.version+' platform='+process.platform+' arch='+process.arch);" +
+                    "if(process.platform!=='linux'||process.versions.node!==process.argv[1])process.exit(1)",
+                    runtimeManifest().getString("nodeVersion")), 30, epoch, nodeKey);
                 if (!installed() || !new File(rootfs, "usr/bin/git").isFile() || !new File(rootfs, "usr/bin/python3").exists()
                     || !new File(rootfs, "etc/ssl/certs/ca-certificates.crt").isFile()) {
                     AptSetup.prepare(rootfs, BuildConfig.RUNTIME_ABI, SystemCertificates.pem());
-                    AptSetup.install(source, BuildConfig.RUNTIME_ABI, (command, seconds) -> run(command, seconds, epoch),
+                    AptSetup.install(source, BuildConfig.RUNTIME_ABI, (command, seconds) -> run(command, seconds, epoch, nodeKey),
                         message -> { note(message); progress.accept(message); }, () -> cancelled(epoch));
                 }
-                RuntimeStore.Slot candidate = installCandidate(release, source, epoch, cancellation);
+                RuntimeStore.Slot candidate = installCandidate(release, source, epoch, cancellation, nodeKey);
                 progress.accept("隔离启动测试 · " + targetVersion + " · 上限 120 秒");
                 smoke(candidate, epoch);
-                cancelled(epoch);
-                versions.activate(candidate);
+                activate(candidate, epoch);
                 progress.accept("Harness " + targetVersion + " 已安装并切换 · 可以启动");
             } catch (Exception error) {
                 if (epoch != generation) note("[runtime] 安装已停止，工作区与安装版本保留");
-                else { note("安装失败：" + error); progress.accept("安装失败：" + error.getMessage()); }
+                else { note("安装失败：" + error); progress.accept(installFailure(error)); }
             } finally {
                 synchronized (this) {
                     if (installation == cancellation) installation = null;
@@ -178,7 +152,79 @@ final class Engine {
             }
         });
     }
-    private RuntimeStore.Slot installCandidate(RegistryClient.Release release, DownloadSource source, long epoch, OperationCancellation cancellation) throws Exception {
+    private synchronized void activate(RuntimeStore.Slot slot, long epoch) throws Exception {
+        cancelled(epoch);
+        versions.activate(slot);
+    }
+
+    static String installFailure(Exception error) {
+        String detail = error.getMessage();
+        if (detail == null) return "安装失败，请查看运行日志。";
+        if (detail.contains("EBADENGINE") || detail.contains("npm error notsup"))
+            return "Node.js 版本不兼容。请更新应用或选择其他 Harness 版本。";
+        if (detail.contains("ENOSPC") || detail.contains("No space left on device"))
+            return "存储空间不足，请清理后重试。";
+        String first = RuntimePolicy.redact(detail).split("\\R", 2)[0];
+        if (first.isBlank() || first.length() > 64) return "安装失败，请查看运行日志。";
+        return "安装失败：" + first + (first.equals(detail) ? "" : "。详情见运行日志。");
+    }
+
+    private JSONObject runtimeManifest() throws Exception {
+        try (InputStream input = context.getAssets().open("runtime/manifest.json")) {
+            JSONObject manifest = new JSONObject(new String(IO.bytes(input), StandardCharsets.UTF_8));
+            if (!BuildConfig.RUNTIME_ABI.equals(manifest.getString("abi"))) throw new IOException("安装包运行架构不匹配");
+            return manifest;
+        }
+    }
+
+    String prepareRuntime(DownloadSource source, Consumer<String> progress, OperationCancellation cancellation) throws Exception {
+        JSONObject manifest = runtimeManifest();
+        JSONArray assets = manifest.getJSONArray("assets");
+        JSONObject ubuntu = null, node = null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            switch (asset.getString("name")) {
+                case "ubuntu-base.tgz" -> ubuntu = asset;
+                case "node-linux.tgz" -> node = asset;
+            }
+        }
+        if (node == null || ubuntu == null) throw new IOException("基础环境清单不完整");
+        File runtime = rootfs.getParentFile();
+        runtime.mkdirs();
+        boolean fresh = !new File(rootfs, "opt/node/bin/node").isFile();
+        if (fresh && stateFile.exists()) throw new IOException("原运行环境不完整，已保留原有数据");
+        File base = fresh ? new File(runtime, "staging-" + UUID.randomUUID()) : rootfs;
+        if (fresh) {
+            if (!base.mkdir()) throw new IOException("无法创建运行环境");
+            extract(ubuntu, base, 0, source, progress, cancellation);
+        }
+        JSONObject pinned = node;
+        String nodeKey = NodeRuntime.prepare(base, pinned.getString("sha256"), BuildConfig.RUNTIME_ABI, cancellation, target -> {
+            progress.accept("准备 Node.js " + manifest.getString("nodeVersion"));
+            extract(pinned, target, 1, source, progress, cancellation);
+        });
+        cancellation.check();
+        if (fresh) {
+            if (rootfs.exists() && !rootfs.renameTo(new File(runtime, "incomplete-" + UUID.randomUUID())))
+                throw new IOException("无法保留未完成的运行环境");
+            if (!base.renameTo(rootfs)) throw new IOException("无法保存基础运行环境");
+        }
+        prepareDirectories();
+        return nodeKey;
+    }
+
+    private void extract(JSONObject asset, File target, int strip, DownloadSource source, Consumer<String> progress,
+                         OperationCancellation cancellation) throws Exception {
+        File copy = RuntimeAssets.obtain(context.getCacheDir(), asset, source, progress, cancellation);
+        progress.accept("校验并解压 " + asset.getString("name"));
+        ArchiveInstaller.verify(copy, asset.getString("sha256"), cancellation);
+        ArchiveInstaller.extract(copy, target, strip, progress, cancellation);
+        cancellation.check();
+        copy.delete();
+    }
+
+    private RuntimeStore.Slot installCandidate(RegistryClient.Release release, DownloadSource source, long epoch,
+                                               OperationCancellation cancellation, String nodeKey) throws Exception {
         cancellation.check();
         String guest = "/opt/harness-slots/v" + release.version + "-" + UUID.randomUUID();
         File directory = RuntimePolicy.inside(rootfs, guest.substring(1)); directory.mkdirs();
@@ -188,11 +234,11 @@ final class Engine {
         args.add("--package-lock-only"); args.add("@deepseek-ai/dsh@" + release.version);
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(30);
         event(epoch, "解析官方依赖 · " + release.version + " · 安装上限 30 分钟");
-        run(args, remaining(deadline), epoch);
-        run(List.of("/opt/node/bin/node", guest + "/verify.mjs", guest, release.version, release.integrity), 30, epoch);
+        run(args, remaining(deadline), epoch, nodeKey);
+        run(List.of("/opt/node/bin/node", guest + "/verify.mjs", guest, release.version, release.integrity), 30, epoch, nodeKey);
         String trustedLock = IO.text(new File(directory, "package-lock.json"));
         event(epoch, "下载并安装 " + release.version + " · " + source.title + " · 复用 npm 缓存");
-        run(npmArguments(guest, "ci", source), remaining(deadline), epoch);
+        run(npmArguments(guest, "ci", source), remaining(deadline), epoch, nodeKey);
         if (!trustedLock.equals(IO.text(new File(directory, "package-lock.json")))) throw new IOException("官方依赖锁被改动，已拒绝切换");
         JSONObject pkg = new JSONObject(IO.text(new File(directory, "node_modules/@deepseek-ai/dsh/package.json")));
         String manager = pkg.optString("packageManager", "pnpm@" + RegistryClient.PNPM_VERSION);
@@ -204,14 +250,14 @@ final class Engine {
         IO.text(new File(directory, "tools/npmrc"), ""); IO.text(new File(directory, "tools/npmrc.global"), "");
         ArrayList<String> tools = npmArguments(guest + "/tools", "install", DownloadSource.OFFICIAL);
         tools.add("--package-lock-only"); tools.add("pnpm@" + pnpm);
-        run(tools, remaining(deadline), epoch);
+        run(tools, remaining(deadline), epoch, nodeKey);
         String toolsLock = IO.text(new File(directory, "tools/package-lock.json"));
         event(epoch, "下载配套 pnpm " + pnpm + " · " + source.title);
-        run(npmArguments(guest + "/tools", "ci", source), remaining(deadline), epoch);
+        run(npmArguments(guest + "/tools", "ci", source), remaining(deadline), epoch, nodeKey);
         if (!toolsLock.equals(IO.text(new File(directory, "tools/package-lock.json")))) throw new IOException("配套 pnpm 依赖锁被改动，已拒绝切换");
-        RuntimeStore.Slot slot = new RuntimeStore.Slot(release.version, guest, pnpm);
+        RuntimeStore.Slot slot = new RuntimeStore.Slot(release.version, guest, pnpm, nodeKey);
         if (!versions.valid(slot)) throw new IOException("安装后的 Harness 版本不匹配");
-        run(List.of("/opt/node/bin/node", "--expose-internals", slot.cli(), "--version"), 60, epoch);
+        run(List.of("/opt/node/bin/node", "--expose-internals", slot.cli(), "--version"), 60, epoch, nodeKey);
         return slot;
     }
     private int remaining(long deadline) throws IOException {
@@ -231,7 +277,7 @@ final class Engine {
         work.execute(() -> {
             try {
                 RuntimeStore.Slot slot = versions.previous(); if (slot == null) throw new IOException("没有可回退的上一版");
-                event("隔离测试上一版 " + slot.version); smoke(slot, epoch); cancelled(epoch); versions.activate(slot);
+                event("隔离测试上一版 " + slot.version); smoke(slot, epoch); activate(slot, epoch);
                 event("已回退到 " + slot.version + "，项目与插件数据未修改");
             } catch (Exception error) { note("回退失败：" + error); event("回退失败：" + error.getMessage()); }
             finally { if (epoch == generation) { busy = false; event(status); } }
@@ -241,7 +287,7 @@ final class Engine {
         File temporary = new File(context.getCacheDir(), "harness-smoke-" + UUID.randomUUID());
         File home = new File(temporary, "home"), working = new File(temporary, "workspace"), data = new File(temporary, "profile");
         home.mkdirs(); working.mkdirs(); data.mkdirs();
-        Process process = spawn(List.of("/opt/node/bin/node", "--expose-internals", slot.cli(), "web", "--host", "127.0.0.1", "--port", "0", "--no-open"), home, working, data);
+        Process process = spawn(List.of("/opt/node/bin/node", "--expose-internals", slot.cli(), "web", "--host", "127.0.0.1", "--port", "0", "--no-open"), home, working, data, false, List.of(), slot.nodeKey);
         operation = process;
         BlockingQueue<String> urls = new LinkedBlockingQueue<>(1);
         Future<?> output = readers.submit(() -> consume(process, line -> { String url = readyAddress(line); if (url != null) urls.offer(url); }));
@@ -285,20 +331,23 @@ final class Engine {
         pnpm.setExecutable(true, true);
     }
     private void cancelled(long epoch) throws IOException { if (generation != epoch) throw new IOException("操作已停止"); }
-    private Process spawn(List<String> command) throws IOException {
-        return spawn(command, null, workspace, profile);
-    }
-    private Process spawn(List<String> command, File isolatedHome, File working, File data) throws IOException {
-        return spawn(command, isolatedHome, working, data, false);
+    private String activeNodeKey() {
+        RuntimeStore.Slot active = versions.active();
+        return active == null ? "" : active.nodeKey;
     }
     Process spawn(List<String> command, File isolatedHome, File working, File data, boolean phoneStorage) throws IOException {
-        return spawn(command, isolatedHome, working, data, phoneStorage, List.of());
+        return spawn(command, isolatedHome, working, data, phoneStorage, List.of(), activeNodeKey());
     }
-    private Process spawn(List<String> command, File isolatedHome, File working, File data, boolean phoneStorage, List<String> nativeEnvironment) throws IOException {
+    Process spawn(List<String> command, File isolatedHome, File working, File data, boolean phoneStorage,
+                  List<String> nativeEnvironment, String nodeKey) throws IOException {
         String libs = context.getApplicationInfo().nativeLibraryDir;
         RuntimePolicy.requireElf64(new File(libs, "libproot.so"), BuildConfig.RUNTIME_ABI);
         ArrayList<String> args = new ArrayList<>(List.of(libs + "/libproot.so", "--kill-on-exit", "-0", "-r", rootfs.getPath(),
             "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", working.getPath() + ":/workspace"));
+        if (!nodeKey.isEmpty()) {
+            File node = NodeRuntime.require(rootfs, nodeKey, BuildConfig.RUNTIME_ABI);
+            args.addAll(List.of("-b", node.getPath() + ":/opt/node"));
+        }
         if (isolatedHome != null) { new File(isolatedHome, ".dsh").mkdirs(); args.addAll(List.of("-b", isolatedHome.getPath() + ":/root")); }
         // Installation/smoke processes stay private. User processes see the real Android namespace.
         if (phoneStorage) workspaces.addBindings(args, rootfs);
@@ -321,12 +370,12 @@ final class Engine {
             RuntimeOutput.read(reader, value -> { note(value); line.accept(value); });
         } catch (IOException error) { note("输出流已结束：" + error.getMessage()); }
     }
-    private void run(List<String> command, int seconds, long epoch) throws Exception {
-        run(command, seconds, epoch, false);
+    private void run(List<String> command, int seconds, long epoch, String nodeKey) throws Exception {
+        run(command, seconds, epoch, false, nodeKey);
     }
-    private void run(List<String> command, int seconds, long epoch, boolean phoneStorage) throws Exception {
+    private void run(List<String> command, int seconds, long epoch, boolean phoneStorage, String nodeKey) throws Exception {
         cancelled(epoch);
-        Process process = spawn(command, null, workspace, profile, phoneStorage);
+        Process process = spawn(command, null, workspace, profile, phoneStorage, List.of(), nodeKey);
         synchronized (this) { if (epoch != generation) { RuntimeProcesses.stopAndWait(process, 3); cancelled(epoch); } operation = process; }
         CommandFailure.Output captured = new CommandFailure.Output();
         Future<?> output = readers.submit(() -> consume(process, captured::add));
@@ -358,7 +407,7 @@ final class Engine {
                     } catch (IOException error) { PhoneControl.get(context).runtimeStopped(); note("[phone] 手机扩展未加载，不影响普通 Harness 使用"); }
                 }
                 List<String> command = PhoneControl.webCommand(active.cli(), port, !nativeEnvironment.isEmpty());
-                Process process = spawn(command, null, workspace, profile, true, nativeEnvironment);
+                Process process = spawn(command, null, workspace, profile, true, nativeEnvironment, active.nodeKey);
                 synchronized (this) { if (epoch != generation) { RuntimeProcesses.stopAndWait(process, 3); cancelled(epoch); } backend = process; }
                 readers.execute(() -> consume(process, value -> {
                     String url = readyAddress(value);
@@ -422,7 +471,7 @@ final class Engine {
         event("正在执行工作区命令");
         work.execute(() -> {
             String message;
-            try { prepareDirectories(); run(List.of("/bin/bash", "-lc", text), 600, epoch, true); message = "执行完成，请查看日志"; }
+            try { prepareDirectories(); run(List.of("/bin/bash", "-lc", text), 600, epoch, true, activeNodeKey()); message = "执行完成，请查看日志"; }
             catch (Exception error) { note("命令失败：" + error); message = error.getMessage(); }
             finally { synchronized (this) { if (epoch == generation) { busy = false; event(readyUrl == null ? "运行环境已就绪" : "Harness 已在本机运行"); } } }
             String response = message; main.post(() -> result.accept(response));

@@ -2,15 +2,10 @@
 
 ## Default device for testing
 
-The user selected the connected physical Xiaomi Mi 6 (`sagit`) for this project's
-future device tests. Its OriginOS port reports a vivo model; identify the device
-by the serial in the local `.tools/test-device.json`, not that model string.
-
-The user confirmed this is a dedicated test phone with no personal user data.
-Normal app installation, UI interaction, and temporary accessibility, overlay,
-and screen-sharing permissions for the isolated fixture are authorized; do not
-ask for these permissions again. Restore temporary fixture permissions after
-testing. Keep the existing rule against clearing app data to mask test failures.
+The user selected the physical Xiaomi 18 Fold (`lhasa`) for this project's
+device tests. Use its serial from the local `.tools/test-device.json`.
+Use the isolated phone probe for tests alongside the installed release.
+The previous Mi 6's dedicated test device permissions do not apply to this phone.
 
 - Read `.tools/test-device.json` for `adb`, `serial`, and `abi`. Keep this machine's
   device identifiers and tool paths in that ignored file.
@@ -21,9 +16,8 @@ testing. Keep the existing rule against clearing app data to mask test failures.
   assembleDebug,assembleDebugAndroidTest,testDebugUnitTest,lintDebug`.
 - `./scripts/device-smoke.ps1`, `node scripts/capture-device.mjs`, and
   `node scripts/read-ui-verification.mjs` use the saved device configuration.
-- The saved `DeviceForegroundListener` is needed on this ROM: direct launches
-  from a background instrumentation process timed out, while shell launches
-  succeeded. It only brings the test app to the foreground before each test.
+- The saved `DeviceForegroundListener` was needed on the previous Mi 6 ROM.
+  It only brings the test app to the foreground before each test.
 - Use the existing app-scoped tests and keep results in `.tools/`. Preserve the
   phone's existing app data. Do not clear data to make a failing test pass.
 - Local JDK 21, SDK 35, Gradle 8.9, and ARM64 runtime assets are already staged

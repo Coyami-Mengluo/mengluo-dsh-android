@@ -15,10 +15,10 @@ mkdirSync(libs, { recursive: true })
 // Checksums from Ubuntu SHA256SUMS, Node SHASUMS256.txt and the Termux architecture index.
 const inputs = arm ? [
   ['https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-arm64.tar.gz', 'ubuntu-base.tgz', '7b2dced6dd56ad5e4a813fa25c8de307b655fdabc6ea9213175a92c48dabb048'],
-  ['https://nodejs.org/dist/v24.19.0/node-v24.19.0-linux-arm64.tar.gz', 'node-linux.tgz', 'd28c8a5bf0a808f0ed434a1dce8c54ae98f0371c0bd86ac58abc613f73e6643f'],
+  ['https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz', 'node-linux.tgz', 'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8'],
 ] : [
   ['https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-amd64.tar.gz', 'ubuntu-base.tgz', '6bc2cde3930ad088b3bb46fa45279e96d25bc3810f209850ecbe4722711874f9'],
-  ['https://nodejs.org/dist/v24.19.0/node-v24.19.0-linux-x64.tar.gz', 'node-linux.tgz', 'f625d97cd707df4ff96254916fbc5ff014f09c09effe5a1e0ca8f6d41a8789d4'],
+  ['https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz', 'node-linux.tgz', 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937'],
 ]
 await Promise.all(inputs.map(async ([url, name, hash]) => {
   cpSync(await download(url, arm ? `${abi}-${name}` : name, hash), join(assets, name))
@@ -66,7 +66,7 @@ for (const [path, hash] of packages) {
   if (license.status !== 0 || license.stdout.length < 100) throw new Error(`Missing license text: ${name}`)
   writeFileSync(join(notices, `${name}-copyright.txt`), license.stdout)
 }
-const manifest = { schema: 1, abi, harnessVersion: '0.1.7-rc.2', nodeVersion: '24.19.0',
+const manifest = { schema: 1, abi, harnessVersion: '0.1.7-rc.2', nodeVersion: '24.24.0',
   assets: inputs.map(([url, name, sha256]) => ({ name, url, sha256 })),
   native: ['libproot.so', 'libproot-loader.so', 'libtalloc.so', 'libandroid-shmem.so'].map(name => ({ name, sha256: createHash('sha256').update(readFileSync(join(libs, name))).digest('hex') })),
   packages: packages.map(([path, sha256]) => ({ url: `https://packages.termux.dev/apt/termux-main/${path}`, sha256 })),

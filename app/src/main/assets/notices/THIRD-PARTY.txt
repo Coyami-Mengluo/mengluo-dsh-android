@@ -9,9 +9,9 @@ Ubuntu Base 24.04.3: https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/relea
 Each package's license/copyright is included in the rootfs under /usr/share/doc/.
 Ubuntu source packages: https://archive.ubuntu.com/ubuntu/pool/
 
-Node.js 24.19.0: https://nodejs.org/dist/v24.19.0/
+Node.js 24.24.0: https://nodejs.org/dist/v24.24.0/
 Node and included dependencies' notices are in /opt/node/LICENSE after extraction.
-Source: https://nodejs.org/dist/v24.19.0/node-v24.19.0.tar.gz
+Source: https://nodejs.org/dist/v24.24.0/node-v24.24.0.tar.gz
 
 Bundled native components (original, unmodified binary bytes):
 

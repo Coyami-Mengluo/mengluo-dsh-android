@@ -2,7 +2,7 @@
   "schema": 1,
   "abi": "x86_64",
   "harnessVersion": "0.1.7-rc.2",
-  "nodeVersion": "24.19.0",
+  "nodeVersion": "24.24.0",
   "assets": [
     {
       "name": "ubuntu-base.tgz",
@@ -11,8 +11,8 @@
     },
     {
       "name": "node-linux.tgz",
-      "url": "https://nodejs.org/dist/v24.19.0/node-v24.19.0-linux-x64.tar.gz",
-      "sha256": "f625d97cd707df4ff96254916fbc5ff014f09c09effe5a1e0ca8f6d41a8789d4"
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz",
+      "sha256": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
     }
   ],
   "native": [

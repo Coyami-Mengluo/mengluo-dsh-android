@@ -20,7 +20,7 @@ Android 11 及以上。普通手机下载 `arm64-v8a.apk`，MuMu 等 x86_64 模�
 - Material 3 卡片、底部菜单与弹窗，跟随系统浅色 / 深色主题。首页、官方页面及悬浮球使用系统导航栏、刘海与键盘的实际安全区；底部菜单避让手势条，不累加空白高度。
 - 悬浮菜单提供 50%–200% 的页面缩放与一键重置，保存上次比例；原生菜单与系统导航安全区不随页面缩放。
 - Harness 文件列表和聊天文件卡片可交给系统应用打开；“代码文件”也提供同一入口。网页请求先显示原生确认，随后以临时只读 URI 分享选中文件的副本（单文件最多 128 MiB），不开放整个项目或 WebView 文件访问。原文件不变，外部应用编辑副本不会回写项目。旧版或无法确定路径的预览错误提供“从代码文件打开”入口，不猜测同名文件。
-- Ubuntu Base / Node 在首次安装时按需下载并核对 SHA-256，PRoot 小型原生工具随包提供。已有基础环境不随壳更新重复下载。
+- 首次安装按需下载 Ubuntu Base 和 Node.js 并核对 SHA-256，PRoot 随包提供。1.0.3 支持按需升级 Node.js 到 24.24.0。若之前遇到 npm 版本不兼容，覆盖安装后重新选择目标 Harness 版本即可，首次更新可能需下载约 58 MB。启动检查失败会保留旧版。
 - Harness 官方版本目录、候选安装和启动测试、版本切换及上一版回退；项目、插件和运行程序分别存放。失败不切换到候选版本。
 - 客户端自更新：每天检查、同一更新不重复提醒、手动下载与真实进度；校验包名、版本、签名、哈希及架构后交由安卓系统确认安装。完整小 APK 更新，不是二进制差分。
 - 首次安装页及图标菜单可选官方源 / 国内 npmmirror、USTC 镜像。Harness 和配套 pnpm 依赖由官方源确定并锁定，镜像只下载对应字节；镜像缺少目标版本时明确报错。基础 Node / Ubuntu 归档使用 npmmirror / USTC 镜像，失败时明确提示并回退到同一版本的官方地址。Ubuntu 安装依赖也跟随选择，下载失败回退官方源，保留 HTTPS 和官方签名校验。GitHub 地址及手动 apt 命令的源配置不变；已运行的 Harness 需重启才能继承新设置。
@@ -100,7 +100,7 @@ MuMu 自带的旧 WebView 缺少 `Promise.withResolvers` 和 `AbortSignal.any`�
 
 ### 手机操作
 
-通过官方插件接口附带 `android-phone` 技能和 `phone_*` 工具，不修改官方 Harness 的核心文件。当前面向 Harness 0.2 系列，已用 0.2.0-rc.2 的真实工具注册表、会话接口和技能提供器校验；更早版本仍可正常启动，但不接入这项扩展。
+通过官方插件接口附带 `android-phone` 技能和 `phone_*` 工具，不修改官方 Harness 的核心文件。支持 Harness 0.2 系列和 0.3.0-alpha.1。其他版本不启用这项扩展。
 
 用户直接向 Harness 提出手机操作任务。首次使用在“手机操作权限”亲自开启无障碍和跨应用悬浮窗；返回客户端会检查本应用服务是否实际连接，不只检查总开关。授权权限不会自动开始操作，也不会恢复已取消的任务。
 
@@ -112,7 +112,9 @@ MuMu 自带的旧 WebView 缺少 `Promise.withResolvers` 和 `AbortSignal.any`�
 
 1.0.1 增加只读进度字幕，显示当前步骤与本次任务最近的 AI 文字回复。字幕不获取焦点、不接收触摸；读取界面、截图和执行动作前会移除，并等待窗口退出后再操作。点击贴边图标展开“查看对话 · 暂停操作”，可查看本次任务最近 20 条对话和操作记录（长消息截取摘要）；期间手机工具等待，灯带暂停，停止按钮仍可用。点击“收起并继续”后必须重新观察界面，旧坐标、节点和未执行动作不会自动重放。已经发出的手势仍可能完成。对话摘要来自当前任务所属的官方会话事件，只读取公开文字，不读取推理块、工具参数或其他会话；仅在内存中保留，任务结束即清除。
 
-1.0.2 的提问浮窗可选择选项或输入文字。单选题的选项和自定义文字二选一，多选题可补充文字；每题完成后点击“发送回答”，AI 才能收到回复。等待回答时停止手机动作，提问窗口支持系统键盘，顶部始终保留停止按钮。`phone_ask` 支持 `options` 和 `multiple`；受支持的 Harness 官方问答也可显示在当前手机任务的浮窗中，问题详情完整保留，不代答动作授权。原官方请求取消或超时后，浮窗失效；超时后仍可继续回答的历史问题，以及不支持的协议或过长问题，应回 Harness 对话处理。问答始终与当前任务及原请求绑定，不自动提交、不跨会话回复；草稿不落盘，停止或断线即清除。
+提问浮窗支持单选、多选和文字输入。等待回答时会暂停手机动作，仍可随时停止任务。单选题可选一项或自行输入，多选题可补充文字，答完后点击“发送回答”。
+
+`phone_ask` 支持 `options` 和 `multiple`。浮窗只回复当前任务中的有效请求，不代答动作授权。取消或超时后浮窗失效，历史问题、过长问题和不支持的协议请回 Harness 对话处理。草稿不落盘，停止或断线即清除。
 
 点击停止立即撤销本次控制，清除待批准动作，并向模型返回 `user_cancelled`；不会撤销之前已执行的动作。权限断开、连接中断、任务结束或最长十分钟到期也会收回授权。同一用户消息不能重新申请已结束的授权。系统仍可能回收进程或隐藏悬浮窗，可用运行通知的“停止手机操作”作为另一入口，不保证永远常驻。
 
@@ -125,6 +127,10 @@ MuMu 中已复现无障碍截图回调成功但原始像素全黑。空图不会
 开发检查：`node --test scripts/phone-tools.test.mjs`、`PhoneControlStateTest`、`PhoneHttpTest`。完整设备操作验证必须使用独立测试包、明确授权和专用测试页面，不得拿真实聊天、支付或个人应用做自动化回归。
 
 真实 SDK 回归可在独立目录安装 `@deepseek-ai/dsh-tools`、`@deepseek-ai/dsh-agent`、`@deepseek-ai/dsh-agent-loop`、`@deepseek-ai/dsh-session`、`@deepseek-ai/dsh-session-format-catalog`、`@deepseek-ai/dsh-session-persistence-jsonl`、`@deepseek-ai/dsh-skill-filesystem` 和 `@deepseek-ai/dsh-app-boot`，全部固定 `0.2.0-rc.2`（使用 `--ignore-scripts`）。把 `MENG_LUO_HARNESS_SDK` 指向该目录，再运行 `node --test scripts/phone-sdk.test.mjs`；覆盖真实会话循环与 V4 落盘，未指定目录时跳过，不能当成已完成 SDK 校验。
+
+要验证 0.3.0-alpha.1，请在另一个独立目录用 Node.js 24.24.0 运行 `npm install --ignore-scripts --save-exact @deepseek-ai/dsh@0.3.0-alpha.1`。把 `MENG_LUO_HARNESS_WEB_SDK` 指向该目录，在本仓库运行 `node --test scripts/phone-sdk-03.test.mjs`，通过官方 Web 服务和模拟的本地手机桥接验证工具注册、问答和停止操作。
+
+独立测试包的 `NodeUpgradeTest` 使用私有目录 `files/node-upgrade/` 下的 ARM64 归档 `arm64-v8a-ubuntu-base.tgz`、`arm64-v8a-node-linux.tgz`（1.0.2，Node.js 24.19.0）和 `node-v24.24.0-linux-arm64.tar.gz`。测试会检查归档散列，离线复现 npm 引擎错误并验证切换和回退。可另放入只包含官方 0.3.0-alpha.1 Linux ARM64 依赖目录 `node_modules/` 的 `harness-linux-arm64.tgz`，用 instrumentation 参数 `harnessArchiveSha256` 指定已验证的 SHA-256，以执行 CLI 和 Web 启动检查。
 
 独立设备包使用 `./scripts/build.ps1 -Tasks assembleDebug,assembleDebugAndroidTest,-I,scripts/phone-probe.init.gradle`，输出到 `.tools/phone-probe/build`，包名为 `ai.mengluo.dsh.android.phoneprobe`。`PhoneProbeTest` 默认只验证拒绝权限及引导界面；完整用例需用户明确允许测试版权限，并传入 `allowPhoneFixture=true`。Android instrumentation 启动会重启目标进程，应在测试开始后的连接等待阶段开启这个独立测试服务和悬浮窗，不能依赖被结束进程的旧连接。测试只操作配套 `Phone Control Fixture` 页，结束后恢复测试前的权限状态。常规测试包会跳过这些设备用例。
 

@@ -11,16 +11,22 @@ final class RuntimeStore {
     private final AtomicFile state;
     RuntimeStore(File rootfs) { this.rootfs = rootfs; state = new AtomicFile(new File(rootfs.getParentFile(), "state.json")); }
     static final class Slot {
-        final String version, path, pnpm;
+        final String version, path, pnpm, nodeKey;
         Slot(String version, String path, String pnpm) {
+            this(version, path, pnpm, "");
+        }
+        Slot(String version, String path, String pnpm, String nodeKey) {
+            this.nodeKey = NodeRuntime.checkKey(nodeKey);
             this.version = UpdatePolicy.version(version); this.pnpm = UpdatePolicy.version(pnpm);
             if (!path.equals("/opt/harness") && !path.matches("/opt/harness-slots/[A-Za-z0-9.-]+")) throw new IllegalArgumentException("无效版本目录");
             this.path = path;
         }
         String cli() { return path + "/node_modules/@deepseek-ai/dsh/lib/bin.js"; }
         String pnpmCli() { return path.equals("/opt/harness") ? "/opt/pnpm/node_modules/pnpm/bin/pnpm.cjs" : path + "/tools/node_modules/pnpm/bin/pnpm.cjs"; }
-        JSONObject json() throws JSONException { return new JSONObject().put("version", version).put("path", path).put("pnpm", pnpm); }
-        static Slot parse(JSONObject o) throws JSONException { return new Slot(o.getString("version"), o.getString("path"), o.getString("pnpm")); }
+        JSONObject json() throws JSONException { return new JSONObject().put("version", version).put("path", path).put("pnpm", pnpm).put("nodeKey", nodeKey); }
+        static Slot parse(JSONObject o) throws JSONException {
+            return new Slot(o.getString("version"), o.getString("path"), o.getString("pnpm"), o.optString("nodeKey", ""));
+        }
     }
     synchronized JSONObject read() throws Exception {
         try (InputStream in = state.openRead()) { return new JSONObject(new String(IO.bytes(in), StandardCharsets.UTF_8)); }
@@ -39,6 +45,7 @@ final class RuntimeStore {
     }
     boolean valid(Slot slot) {
         try {
+            if (!slot.nodeKey.isEmpty()) NodeRuntime.require(rootfs, slot.nodeKey, BuildConfig.RUNTIME_ABI);
             File directory = RuntimePolicy.inside(rootfs, slot.path.substring(1));
             if (!directory.getCanonicalPath().equals(new File(rootfs.getCanonicalFile(), slot.path.substring(1)).getAbsolutePath())) return false;
             File manifest = RuntimePolicy.inside(directory, "node_modules/@deepseek-ai/dsh/package.json");

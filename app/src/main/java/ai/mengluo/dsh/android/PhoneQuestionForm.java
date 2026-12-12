@@ -31,7 +31,7 @@ final class PhoneQuestionForm extends LinearLayout {
         ScrollView scroll = new ScrollView(context); scroll.setFillViewport(false);
         scroll.setClipToPadding(false); scroll.setPadding(0, 0, ui.dp(3), 0);
         LinearLayout questions = ui.column(0);
-        questions.addView(ui.caption("手机操作已暂停。请选择选项，或直接输入回答；每道题都需要回复。"));
+        questions.addView(ui.caption("手机操作已暂停，请回答所有问题。"));
         for (int itemIndex = 0; itemIndex < question.items.size(); itemIndex++) {
             PhoneQuestion.Item item = question.items.get(itemIndex);
             PhoneQuestion.Answer draft = question.drafts.getOrDefault(item.id(), new PhoneQuestion.Answer(List.of(), ""));
@@ -58,13 +58,13 @@ final class PhoneQuestionForm extends LinearLayout {
                 choice.setChecked((item.multiple() || draft.text().isBlank()) && draft.selected().contains(option.label()));
             }
             if (!choices.isEmpty()) {
-                questions.addView(ui.caption(item.multiple() ? "可多选，也可在下方补充" : "请选择一项，或直接输入其他回答"));
+                questions.addView(ui.caption(item.multiple() ? "可多选，也可补充文字" : "单选或输入其他回答"));
                 questions.addView(choiceContainer);
             }
             TextInputLayout field = new TextInputLayout(context, null, com.google.android.material.R.attr.textInputOutlinedStyle);
             field.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
             field.setBoxCornerRadii(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
-            field.setHint(choices.isEmpty() ? "请输入你的回答" : item.multiple() ? "补充或直接输入回答" : "直接输入其他回答");
+            field.setHint(choices.isEmpty() ? "输入回答" : item.multiple() ? "补充或输入回答" : "其他回答");
             EditText input = new TextInputEditText(context);
             input.setTag("phone-question-input-" + item.id());
             input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -131,7 +131,7 @@ final class PhoneQuestionForm extends LinearLayout {
     private void updateState() {
         boolean valid = question.valid(question.drafts); submit.setEnabled(!submitting && valid);
         submit.setText(submitting ? "正在发送…" : error.isEmpty() ? "发送回答" : "重新发送回答");
-        String message = submitting ? "正在发送你的回答，请稍候。" : !error.isEmpty() ? error : valid ? "回答准备好了，点击发送后 AI 才会继续。" : "请为每道题选择选项或输入回答。";
+        String message = submitting ? "等待 AI 接收回答…" : !error.isEmpty() ? error : valid ? "发送后 AI 将继续操作。" : "还有问题未回答。";
         if (!feedback.getText().toString().equals(message)) feedback.setText(message);
         feedback.setTextColor(ui.color(error.isEmpty() ? R.color.muted : R.color.danger));
     }

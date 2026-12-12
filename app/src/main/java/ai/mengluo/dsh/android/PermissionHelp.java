@@ -25,8 +25,8 @@ final class PermissionHelp {
     static final String SCRIPT_PATH = "/__mengluo_permission_help__.js";
     static final String INTRO_SEEN = "install-hint-dismissed";
     static final String RUNTIME_SEEN = "runtime-hint-shown";
-    private static final String SUMMARY = "安卓执行代码时，若提示 Bash 沙箱不可用，可对可信任务使用「完全访问（Full access）」。";
-    private static final String RISK = "完全访问会放开工作区限制，命令可能读写本 App 的其他项目、配置和 API 密钥。若已授予所有文件访问，还可能读写其他公共文件。仅运行可信代码。";
+    private static final String SUMMARY = "Bash 沙箱不可用时，仅对可信任务启用「完全访问」。";
+    private static final String RISK = "命令可读写其他项目、配置和 API 密钥，授予所有文件访问权限后还可读写公共文件。";
     private final AppCompatActivity activity;
     private final Ui ui;
     private final SharedPreferences preferences;
@@ -63,9 +63,8 @@ final class PermissionHelp {
     void showGuide() {
         if (activity.isFinishing() || activity.isDestroyed() || (guide != null && guide.isShowing())) return;
         guide = new MaterialAlertDialogBuilder(activity).setTitle("完全访问 · 使用说明")
-            .setMessage("在 Harness 会话中，点击输入框下方的权限选项（通常为「工作区内修改 / Workspace Write」），选择「完全访问 / Full access」，阅读并确认官方提示，再重试任务。\n\n"
-                + RISK + "同时会减少操作确认，但不会获得手机 Root 权限。\n\n"
-                + "这里不会替你切换权限。缺少浏览器、依赖或代码本身出错，仍需单独处理。")
+            .setMessage("如果信任当前任务，请在会话输入框下方选择「完全访问 / Full access」，确认后重试。\n\n"
+                + "此模式会减少确认，可读写其他项目、配置、API 密钥及已授权的公共文件，但不会获取 Root 权限。")
             .setPositiveButton("知道了", null).create();
         guide.setOnDismissListener(ignored -> guide = null); guide.show();
     }
@@ -107,7 +106,7 @@ final class PermissionHelp {
         close.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)); close.setContentDescription("关闭提示");
         close.setOnClickListener(ignored -> dismissNotice()); heading.addView(close, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         notice.addView(heading);
-        notice.addView(ui.caption("沙箱不可用时，可尝试「完全访问」。它会放开工作区限制，仅限可信代码。"));
+        notice.addView(ui.caption("沙箱不可用。「完全访问」可读写工作区外的文件，仅限可信代码。"));
         TextView details = ui.text("查看说明", 13, true); details.setTextColor(ui.color(R.color.accent)); details.setGravity(Gravity.CENTER_VERTICAL);
         details.setMinHeight(ui.dp(44)); details.setOnClickListener(ignored -> { dismissNotice(); showGuide(); }); notice.addView(details);
         int available = frame.getWidth() - frame.getPaddingLeft() - frame.getPaddingRight() - ui.dp(64);

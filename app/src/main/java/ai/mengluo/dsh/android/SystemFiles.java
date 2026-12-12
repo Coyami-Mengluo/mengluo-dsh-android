@@ -47,7 +47,7 @@ final class SystemFiles implements AutoCloseable {
         catch (IOException error) { toast(error.getMessage()); return; }
         if (!confirm) { prepare(path); return; }
         dialog = new MaterialAlertDialogBuilder(activity).setTitle("使用系统应用打开？")
-            .setMessage(path + "\n\n仅向你选择的应用提供此文件的只读副本，不授予整个项目的访问权。")
+            .setMessage(path + "\n\n仅向所选应用分享此文件的只读副本，不共享整个项目。")
             .setNegativeButton("取消", null).setPositiveButton("选择应用", (d, w) -> prepare(path)).create();
         dialog.setOnDismissListener(d -> { if (!busy) dialog = null; }); dialog.show();
     }

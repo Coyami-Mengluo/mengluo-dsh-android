@@ -36,6 +36,8 @@ public class PhoneControlStateTest {
     }
     @Test public void unsupportedRuntimeSkipsOptionalPluginAndBridgeTokenIsRedacted() {
         assertTrue(PhoneControl.supported("0.2.0-rc.2")); assertFalse(PhoneControl.supported("0.1.5-rc.2"));
+        assertTrue(PhoneControl.supported("0.2.2-rc.5")); assertTrue(PhoneControl.supported("0.3.0-alpha.1"));
+        assertFalse(PhoneControl.supported("0.3.0-alpha.10")); assertFalse(PhoneControl.supported("0.3.0"));
         assertFalse(PhoneControl.supported("1.0.0")); assertFalse(PhoneControl.supported("unexpected"));
         assertFalse(RuntimePolicy.redact("ML_PHONE_TOKEN=private-bridge-secret").contains("private-bridge-secret"));
     }

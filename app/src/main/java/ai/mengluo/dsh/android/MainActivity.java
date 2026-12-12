@@ -134,7 +134,7 @@ public final class MainActivity extends AppCompatActivity {
                 return true;
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) { engine.note("页面加载失败：" + error.getDescription()); toast("页面加载失败，可从悬浮菜单返回运行环境查看日志"); }
+                if (request.isForMainFrame()) { engine.note("页面加载失败：" + error.getDescription()); toast("页面加载失败，请在悬浮菜单查看运行日志"); }
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (engine.readyUrl != null && RuntimePolicy.trustedPage(url, engine.readyUrl)) {
@@ -197,7 +197,7 @@ public final class MainActivity extends AppCompatActivity {
         runtime.addView(install, new LinearLayout.LayoutParams(-1, -2)); panels.addView(runtime);
 
         LinearLayout download = ui.card(); download.addView(label("下载源", 17, true));
-        download.addView(ui.caption("为基础环境、安装依赖、Harness 和 npm 插件选择下载线路。")); ui.gap(download, 6);
+        download.addView(ui.caption("选择运行环境、Harness 和插件的下载源。")); ui.gap(download, 6);
         sourceButton = ui.button(engine.downloadSource().title, R.drawable.ic_download, false, this::downloads);
         download.addView(sourceButton, new LinearLayout.LayoutParams(-1, -2)); panels.addView(download);
         LinearLayout directory = ui.card(); directory.addView(label("手机文件访问", 17, true));
@@ -226,7 +226,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void refresh() {
         if (isDestroyed()) return;
-        workspacePath.setText(engine.workspaces.hasAccess() ? "已授权 · 直接在 Harness 中选择项目路径" : "授权后可在 Harness 中选择手机公共目录");
+        workspacePath.setText(engine.workspaces.hasAccess() ? "已授权，可在 Harness 中选择项目目录" : "授权后可选择手机公共目录");
         state.setText(engine.status); progress.setVisibility(engine.busy ? View.VISIBLE : View.GONE);
         sourceButton.setText(engine.downloadSource().title);
         sourceButton.setEnabled(!engine.busy && !engine.checkingSource);
@@ -390,7 +390,7 @@ public final class MainActivity extends AppCompatActivity {
         String[] choices = Arrays.stream(sources).map(source -> source.title + "\n" + source.registry).toArray(String[]::new);
         final DownloadSource[] selected = {engine.downloadSource()};
         LinearLayout content = ui.column(24); content.setPadding(dp(24), dp(8), dp(24), dp(8));
-        content.addView(ui.caption("选择基础环境、Ubuntu 依赖、Harness、pnpm 和 npm 插件的下载线路。")); ui.gap(content, 14);
+        content.addView(ui.caption("用于运行环境、Harness、pnpm 和 npm 插件。")); ui.gap(content, 14);
         RadioGroup group = new RadioGroup(this);
         for (int i = 0; i < sources.length; i++) {
             MaterialRadioButton option = new MaterialRadioButton(this); option.setId(View.generateViewId()); option.setText(choices[i]); option.setTextSize(14);
@@ -404,9 +404,9 @@ public final class MainActivity extends AppCompatActivity {
             });
         }
         content.addView(group);
-        content.addView(ui.caption("Ubuntu 安装依赖使用 USTC 镜像，下载失败时回退官方源；保留签名校验。GitHub 地址不变，手动 apt 命令仍使用原有配置。第三方镜像可能延迟同步。"));
-        TextView result = ui.caption("后续下载生效。已启动的 Harness 需重启以同步设置。"); content.addView(result); ui.gap(content, 12);
-        Button check = button("保存并检测目标版本", () -> {}); content.addView(check, new LinearLayout.LayoutParams(-1, -2));
+        content.addView(ui.caption("镜像同步可能有延迟，Ubuntu 依赖下载失败时会改用官方源，始终校验签名。GitHub 和手动 apt 设置不变。"));
+        TextView result = ui.caption("对后续下载生效，运行中的 Harness 需重启。"); content.addView(result); ui.gap(content, 12);
+        Button check = button("保存并检测版本", () -> {}); content.addView(check, new LinearLayout.LayoutParams(-1, -2));
         ScrollView scroll = new ScrollView(this); scroll.addView(content);
         AlertDialog dialog = new MaterialAlertDialogBuilder(this).setTitle("下载源").setView(scroll).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
         dialog.setOnShowListener(ignored -> {
@@ -427,7 +427,7 @@ public final class MainActivity extends AppCompatActivity {
     void logs(Supplier<String> snapshot) {
         TextView text = label("", 12, false); text.setText(LogHighlight.render(this, snapshot.get())); text.setTag("runtime-log-text"); text.setTextIsSelectable(true); text.setTypeface(Typeface.MONOSPACE); text.setPadding(dp(14), 0, dp(14), 0);
         LinearLayout content = ui.column(14);
-        content.addView(ui.caption("界面显示近期日志。导出包含最多 3 MiB 历史记录及重启前日志；常见凭据已脱敏，分享前仍请检查。"));
+        content.addView(ui.caption("这里显示近期日志，导出最多 3 MiB，含重启前记录。常见凭据已隐藏，分享前请检查。"));
         content.addView(ui.caption("红色：错误 · 黄色：警告 · 绿色：成功 · 蓝色：状态"));
         content.addView(text);
         ScrollView scroll = new ScrollView(this); scroll.setTag("runtime-log-scroll"); scroll.addView(content);
@@ -439,19 +439,19 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void terminal() {
         EditText command = new TextInputEditText(this); command.setHint("命令，例如 node -v"); command.setMinLines(3); command.setTypeface(Typeface.MONOSPACE);
-        new MaterialAlertDialogBuilder(this).setTitle("工作区终端").setMessage("从 /workspace 启动，可用 cd 切换目录。手机内部存储：" + engine.workspaces.sharedRoot.getPath() + "\n项目路径由 Harness 自己管理。")
+        new MaterialAlertDialogBuilder(this).setTitle("工作区终端").setMessage("从 /workspace 启动，可用 cd 切换目录。\n手机存储：" + engine.workspaces.sharedRoot.getPath())
             .setView(ui.input(command)).setNegativeButton("取消", null).setPositiveButton("执行", (dialog, which) -> engine.command(command.getText().toString(), result -> { toast(result); logs(); })).show();
     }
     private void plugins() {
-        String[] actions = {"查看已安装插件", "安装或更新指定插件"};
+        String[] actions = {"查看已安装插件", "安装或更新插件"};
         new MaterialAlertDialogBuilder(this).setTitle("插件管理").setItems(actions, (dialog, which) -> {
             if (which == 0) { engine.command("dsh plugin --profile web list", result -> { toast(result); logs(); }); return; }
             EditText spec = new TextInputEditText(this); spec.setHint("npm 包名或 github:作者/仓库");
-            new MaterialAlertDialogBuilder(this).setTitle("安装 / 更新插件").setMessage("插件能执行代码，请仅安装可信来源。不会自动更新插件。")
+            new MaterialAlertDialogBuilder(this).setTitle("安装或更新插件").setMessage("插件可执行代码，请只安装可信插件。插件不会自动更新。")
                 .setView(ui.input(spec)).setNegativeButton("取消", null).setPositiveButton("确认安装", (d, w) -> {
                     String value = spec.getText().toString().trim();
                     if (!value.matches("(?:@[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+(?:@[A-Za-z0-9_.^-]+)?|github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_.-]+)?")) { toast("请输入有效的 npm 包名或 GitHub 插件地址"); return; }
-                    engine.command("dsh plugin --profile web add " + RuntimePolicy.quote(value), result -> { toast(result + "；如未生效，请停止并重新启动 Harness"); logs(); });
+                    engine.command("dsh plugin --profile web add " + RuntimePolicy.quote(value), result -> { toast(result + "。如未生效，请重启 Harness"); logs(); });
                 }).show();
         }).setNegativeButton("关闭", null).show();
     }

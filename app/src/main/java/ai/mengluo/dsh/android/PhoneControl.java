@@ -141,8 +141,8 @@ final class PhoneControl {
         return value;
     }
     static boolean supported(String version) {
-        // The first verified extension API. Older runtimes still start without the optional phone plugin.
-        return version.matches("0\\.2\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?");
+        // 0.3 changed the SDK. Only enable the specific alpha exercised with the shipped plugin.
+        return "0.3.0-alpha.1".equals(version) || version.matches("0\\.2\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?");
     }
     static List<String> webCommand(String cli, int port, boolean includePhone) {
         ArrayList<String> command = new ArrayList<>(List.of("/opt/node/bin/node", "--expose-internals", cli, "web"));
@@ -186,7 +186,7 @@ final class PhoneControl {
             + "\n跨应用悬浮窗：" + (Settings.canDrawOverlays(context) ? "已授权" : "未授权")
             + "\n免逐次确认：" + (skipActionConfirmation() ? "已开启" : "已关闭")
             + "\n兼容截图：" + (PhoneCaptureService.available() ? "本次屏幕共享已授权" : "仅在无障碍截图全黑时请求系统授权")
-            + "\n运行环境：" + (runtime ? "手机控制桥接已启动" : "启动受支持的 Harness 0.2 系列后接入");
+            + "\n运行环境：" + (runtime ? "手机控制桥接已启动" : "启动 Harness 0.2 系列或 0.3.0-alpha.1 后接入");
     }
     void foreground(MainActivity owner) { activity = new WeakReference<>(owner); permissionsChanged(); }
     void background(MainActivity owner) { if (activity.get() == owner) activity.clear(); syncUi(); }
