@@ -32,8 +32,10 @@ final class RegistryClient {
         return official(version, new OperationCancellation(Runnable::run));
     }
     static Release official(String version, OperationCancellation cancellation) throws Exception {
-        return release(new JSONObject(UpdateHttp.text(DownloadSource.OFFICIAL.metadataUrl(NAME, version),
+        Release result = release(new JSONObject(UpdateHttp.text(DownloadSource.OFFICIAL.metadataUrl(NAME, version),
             url -> url.startsWith("https://registry.npmjs.org/"), 1024 * 1024, cancellation)));
+        if (!version.equals(result.version)) throw new IOException("官方版本与所选版本不一致");
+        return result;
     }
     static Release release(JSONObject pkg) throws Exception {
         String version = UpdatePolicy.version(pkg.getString("version"));
@@ -50,7 +52,7 @@ final class RegistryClient {
     static void checkVersion(DownloadSource source, String name, String version) throws IOException {
         checkVersion(source, name, version, new OperationCancellation(Runnable::run));
     }
-    static void checkVersion(DownloadSource source, String name, String version, OperationCancellation cancellation) throws IOException {
+    static String checkVersion(DownloadSource source, String name, String version, OperationCancellation cancellation) throws IOException {
         cancellation.check();
         HttpURLConnection connection = (HttpURLConnection) new URL(source.metadataUrl(name, version)).openConnection();
         connection.setConnectTimeout(12_000); connection.setReadTimeout(12_000);
@@ -78,6 +80,7 @@ final class RegistryClient {
                 if (!name.equals(metadata.optString("name")) || !version.equals(metadata.optString("version"))
                     || !"https".equals(tarball.getScheme()) || tarball.getHost() == null || tarball.getUserInfo() != null
                     || dist.optString("integrity").isBlank()) throw new IOException("下载源的版本或校验信息不完整，已停止安装");
+                return dist.getString("integrity");
             }
         } catch (IOException error) { throw error; }
         catch (Exception error) { throw new IOException("无法解析下载源版本信息", error); }

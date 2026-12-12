@@ -26,6 +26,20 @@ public class NodeUpgradeTest {
     private static final String NODE = "/opt/node/bin/node";
     private static final String NPM = "/opt/node/lib/node_modules/npm/bin/npm-cli.js";
 
+    @Test public void bundledLocksAreExactAndUnknownVersionsFallBack() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File dir = Files.createTempDirectory(app.getCacheDir().toPath(), "test-lock-").toFile();
+        String version = "0.3.0-alpha.1";
+        String integrity = "sha512-qP2c/OmG7lcDSorLEEegSpOmoHqdGMRdhjAV72BeW32e8u5hI2dHiO2Hy6L2SahTsvVT4QK6x9vmWruiUmj97g==";
+        assertFalse(InstallLocks.stage(app.getAssets(), dir, RegistryClient.NAME, "99.0.0", integrity));
+        assertFalse(InstallLocks.stage(app.getAssets(), dir, RegistryClient.NAME, version, "sha512-changed"));
+        assertEquals(0, dir.list().length);
+        assertTrue(InstallLocks.stage(app.getAssets(), dir, RegistryClient.NAME, version, integrity));
+        JSONObject root = new JSONObject(IO.text(new File(dir, "package.json")));
+        assertEquals(version, root.getJSONObject("dependencies").getString(RegistryClient.NAME));
+        assertTrue(new File(dir, "package-lock.json").length() > 1000);
+    }
+
     @Test public void existingInstallUpgradesNodeAndRollsBackOffline() throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Assume.assumeTrue("ai.mengluo.dsh.android.phoneprobe".equals(app.getPackageName()));
@@ -37,11 +51,14 @@ public class NodeUpgradeTest {
             @Override public File getCacheDir() { File f = new File(area, "cache"); f.mkdirs(); return f; }
         };
         Engine engine = new Engine(isolated);
+        boolean benchmark = "true".equals(InstrumentationRegistry.getArguments().getString("benchmark"));
         try {
             File ubuntu = new File(archives, "arm64-v8a-ubuntu-base.tgz");
             File original = new File(archives, "arm64-v8a-node-linux.tgz");
             ArchiveInstaller.verify(ubuntu, UBUNTU); ArchiveInstaller.verify(original, ORIGINAL);
+            long started = System.nanoTime();
             ArchiveInstaller.extract(ubuntu, engine.rootfs, 0, ignored -> {});
+            if (benchmark) elapsed("ubuntu_extract", started);
             ArchiveInstaller.extract(original, new File(engine.rootfs, "opt/node"), 1, ignored -> {});
             RuntimeStore.Slot old = new RuntimeStore.Slot("0.2.1-rc.2", "/opt/harness", RegistryClient.PNPM_VERSION, "");
             fixturePackage(engine, old);
@@ -55,7 +72,9 @@ public class NodeUpgradeTest {
             File cached = new File(isolated.getCacheDir(), "arm64-v8a-node-linux.tgz");
             Files.copy(new File(archives, "node-v24.24.0-linux-arm64.tar.gz").toPath(), cached.toPath());
             ArchiveInstaller.verify(cached, UPGRADE);
+            started = System.nanoTime();
             String key = prepare(engine);
+            if (benchmark) elapsed("node_upgrade", started);
             assertEquals(UPGRADE, key);
             assertEquals("", engine.versions.active().nodeKey);
             assertEquals(old.path, engine.versions.active().path);
@@ -74,6 +93,16 @@ public class NodeUpgradeTest {
             assertTrue(rejected, rejected.contains("EBADENGINE"));
             run(engine, key, command, true);
             assertTrue(new File(check, "package-lock.json").isFile());
+            // Resolve the APK's exact graph in the real Linux guest, with networking disabled for npm.
+            File pinned = new File(engine.rootfs, "opt/lock-probe"); assertTrue(pinned.mkdir());
+            String published = "sha512-qP2c/OmG7lcDSorLEEegSpOmoHqdGMRdhjAV72BeW32e8u5hI2dHiO2Hy6L2SahTsvVT4QK6x9vmWruiUmj97g==";
+            assertTrue(InstallLocks.stage(app.getAssets(), pinned, RegistryClient.NAME, "0.3.0-alpha.1", published));
+            try (InputStream input = app.getAssets().open("runtime-verify.mjs")) {
+                Files.copy(input, new File(pinned, "verify.mjs").toPath());
+            }
+            run(engine, key, List.of(NODE, "/opt/lock-probe/verify.mjs", "/opt/lock-probe", "0.3.0-alpha.1", published), true);
+            run(engine, key, List.of(NODE, NPM, "ci", "--prefix", "/opt/lock-probe", "--offline", "--dry-run",
+                "--engine-strict", "--omit=dev", "--ignore-scripts", "--no-fund", "--no-audit", "--no-update-notifier"), true);
 
             RuntimeStore.Slot next = new RuntimeStore.Slot("0.3.0-alpha.1", "/opt/harness-slots/next", RegistryClient.PNPM_VERSION, key);
             fixturePackage(engine, next); engine.versions.activate(next);
@@ -98,17 +127,33 @@ public class NodeUpgradeTest {
                 RuntimeStore.Slot web = new RuntimeStore.Slot(next.version, "/opt/harness-slots/web", next.pnpm, key);
                 File directory = new File(engine.rootfs, web.path.substring(1));
                 assertTrue(directory.mkdir());
+                started = System.nanoTime();
                 ArchiveInstaller.extract(bundle, directory, 0, ignored -> {});
+                if (benchmark) elapsed("test_bundle_extract", started);
                 assertTrue(engine.versions.valid(web));
                 assertTrue(run(engine, key, List.of(NODE, "--expose-internals", web.cli(), "--version"), true).contains(web.version));
                 engine.versions.activate(web);
                 engine.versions.activate(old);
                 // Exercise the production isolated web readiness check before reactivating this slot.
+                started = System.nanoTime();
                 engine.rollback();
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(150);
                 while (engine.busy && System.nanoTime() < end) Thread.sleep(200);
                 assertFalse(engine.busy);
                 assertEquals(engine.logs(), web.path, engine.versions.active().path);
+                if (benchmark) {
+                    elapsed("smoke", started);
+                    for (int i = 0; i < 4; i++) {
+                        started = System.nanoTime();
+                        engine.start();
+                        long timeout = started + TimeUnit.SECONDS.toNanos(130);
+                        while (engine.busy && System.nanoTime() < timeout) Thread.sleep(10);
+                        assertNotNull(engine.logs(), engine.readyUrl);
+                        elapsed("start_" + i, started);
+                        engine.stop();
+                        Thread.sleep(1500);
+                    }
+                }
             }
             assertEquals("workspace", IO.text(project)); assertEquals("profile", IO.text(profile)); assertEquals("guest", IO.text(guest));
         } finally {
@@ -125,6 +170,12 @@ public class NodeUpgradeTest {
                 }
             });
         }
+    }
+
+    private void elapsed(String phase, long started) {
+        android.os.Bundle report = new android.os.Bundle();
+        report.putLong(phase + "_ms", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, report);
     }
 
     private String prepare(Engine engine) throws Exception {

@@ -51,6 +51,13 @@ public final class MainActivity extends AppCompatActivity {
     private Button updatesButton;
     private UpdatesDialog updatesDialog;
     private AndroidUpdates updates;
+    private OneShotPreDrawListener pendingCheck;
+    private final Runnable automaticCheck = () -> {
+        if (!isFinishing() && !isDestroyed()) updates.automaticCheck();
+    };
+    private final Runnable warmWeb = () -> {
+        if (!isFinishing() && !isDestroyed()) ensureWeb();
+    };
     private final Runnable updateObserver = () -> {
         if (updatesButton != null) updatesButton.setText(updates.available() ? "发现新版本 · 更新管理" : "更新管理");
         if (hasWindowFocus() && !isFinishing()) {
@@ -110,6 +117,13 @@ public final class MainActivity extends AppCompatActivity {
         var bars = WindowCompat.getInsetsController(getWindow(), frame);
         boolean light = getResources().getBoolean(R.bool.light_system_bars);
         bars.setAppearanceLightStatusBars(light); bars.setAppearanceLightNavigationBars(light);
+        buildHome();
+        addBall(); engine.listen(observer); ViewCompat.requestApplyInsets(frame);
+        updates.listen(updateObserver);
+    }
+    // Keep the native setup screen independent of Chromium. All entry points run on the UI thread.
+    private void ensureWeb() {
+        if (web != null) return;
         web = new WebView(this); web.setTag("harness-web"); web.setVisibility(View.GONE);
         pageZoom = new PageZoom(this, web, () -> engine.readyUrl);
         systemFiles = new SystemFiles(this, projectFiles());
@@ -144,10 +158,7 @@ public final class MainActivity extends AppCompatActivity {
                 }
             }
         });
-        frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        buildHome();
-        addBall(); engine.listen(observer); ViewCompat.requestApplyInsets(frame);
-        updates.listen(updateObserver); updates.automaticCheck();
+        frame.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
     }
     static Insets safeInsets(WindowInsetsCompat insets) {
         return insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
@@ -223,6 +234,8 @@ public final class MainActivity extends AppCompatActivity {
     private void service(String action) {
         TaskNotifications.get(this).requestOnce(this);
         startForegroundService(new Intent(this, EngineService.class).setAction(action));
+        // Give the service its turn to start the backend while the browser warms up.
+        if ("start".equals(action) && web == null) frame.postOnAnimation(warmWeb);
     }
     private void refresh() {
         if (isDestroyed()) return;
@@ -230,16 +243,26 @@ public final class MainActivity extends AppCompatActivity {
         state.setText(engine.status); progress.setVisibility(engine.busy ? View.VISIBLE : View.GONE);
         sourceButton.setText(engine.downloadSource().title);
         sourceButton.setEnabled(!engine.busy && !engine.checkingSource);
-        boolean installed = engine.installed();
-        runtimeVersion.setText(installed ? "版本 " + engine.currentVersion() : "首次安装时选择官方版本");
+        RuntimeStore.Slot active = engine.versions.active();
+        boolean installed = active != null;
+        runtimeVersion.setText(installed ? "版本 " + active.version : "首次安装时选择官方版本");
         permissionHelp.refresh(installed);
         statusChip.setText(engine.readyUrl != null ? "运行中" : engine.busy ? "处理中" : installed ? "已就绪" : "待安装");
         install.setEnabled(!engine.busy && !engine.checkingSource && engine.readyUrl == null); install.setText(installed ? "管理 Harness 版本" : "选择并安装 Harness");
         install.setVisibility(engine.readyUrl == null ? View.VISIBLE : View.GONE);
         launch.setVisibility(installed ? View.VISIBLE : View.GONE); launch.setEnabled(engine.readyUrl != null || !engine.busy);
         launch.setText(engine.readyUrl != null ? "回到 Harness" : "启动 Harness");
-        if (engine.readyUrl != null && !engine.readyUrl.equals(loadedUrl)) {
-            loadedUrl = engine.readyUrl;
+        String ready = engine.readyUrl;
+        if (ready != null && !ready.equals(loadedUrl)) showHarness();
+    }
+    private void showHarness() {
+        if (engine.readyUrl == null) { toast("请先启动 Harness"); return; }
+        ensureWeb();
+        String ready = engine.readyUrl;
+        if (ready == null) return;
+        boolean loading = !ready.equals(loadedUrl);
+        if (loading) {
+            loadedUrl = ready;
             try { webFiles.install(loadedUrl); }
             catch (IOException error) { engine.note("系统文件打开适配未加载：" + error.getMessage()); }
             try {
@@ -253,16 +276,17 @@ public final class MainActivity extends AppCompatActivity {
                     compatibilityScript = WebViewCompat.addDocumentStartJavaScript(web, script, Set.of(origin));
                 } catch (Exception error) { engine.note("浏览器兼容处理失败：" + error.getMessage()); }
             } else engine.note("当前 WebView 不支持启动兼容脚本；若页面提示重连，请更新 Android System WebView");
-            web.loadUrl(loadedUrl); showHarness();
-            if (hasWindowFocus()) TaskNotifications.get(this).requestOnce(this);
+            web.loadUrl(loadedUrl);
         }
-    }
-    private void showHarness() {
-        if (engine.readyUrl == null) { toast("请先启动 Harness"); return; }
         web.setVisibility(View.VISIBLE); frame.findViewWithTag("home").setVisibility(View.GONE); ball.bringToFront();
         permissionHelp.showPending(frame);
+        if (loading && hasWindowFocus()) TaskNotifications.get(this).requestOnce(this);
     }
-    private void showHome() { permissionHelp.dismissNotice(); frame.findViewWithTag("home").setVisibility(View.VISIBLE); web.setVisibility(View.GONE); ball.bringToFront(); }
+    private void showHome() {
+        permissionHelp.dismissNotice(); frame.findViewWithTag("home").setVisibility(View.VISIBLE);
+        if (web != null) web.setVisibility(View.GONE);
+        ball.bringToFront();
+    }
     private void addBall() {
         ball = new ImageButton(this); ball.setImageResource(R.drawable.menu_icon); ball.setScaleType(ImageView.ScaleType.FIT_CENTER);
         ball.setTag("menu-ball"); ball.setContentDescription("MengLuo 菜单"); ball.setElevation(dp(6));
@@ -340,6 +364,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void menu() {
         permissionHelp.dismissNotice();
+        ensureWeb(); // PageZoom controls are available even before Harness starts.
         expandBall(); ballMenuOpen = true;
         BottomSheetDialog sheet = new BottomSheetDialog(this);
         sheet.setOnDismissListener(ignored -> { ballMenuOpen = false; if (!isDestroyed()) scheduleBallCollapse(1200); });
@@ -484,9 +509,32 @@ public final class MainActivity extends AppCompatActivity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == TaskNotifications.PERMISSION_REQUEST && taskNotificationSettings != null) taskNotificationSettings.refresh();
     }
-    @Override public void onBackPressed() { if (web.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack(); else if (web.getVisibility() == View.VISIBLE) showHome(); else super.onBackPressed(); }
-    @Override protected void onResume() { super.onResume(); PhoneControl.get(this).foreground(this); routePhoneIntent(); if (updates != null) updates.automaticCheck(); if (workspaceDialog != null) { workspaceDialog.onResume(); refresh(); } if (taskNotificationSettings != null) taskNotificationSettings.refresh(); if (engine != null && engine.readyUrl != null) TaskNotifications.get(this).requestOnce(this); }
-    @Override protected void onPause() { PhoneControl.get(this).background(this); super.onPause(); }
+    @Override public void onBackPressed() {
+        if (web == null || web.getVisibility() != View.VISIBLE) super.onBackPressed();
+        else if (web.canGoBack()) web.goBack();
+        else showHome();
+    }
+    @Override protected void onResume() {
+        super.onResume(); PhoneControl.get(this).foreground(this); routePhoneIntent();
+        // The initial engine listener has already populated the home screen in onCreate.
+        workspaceDialog.onResume();
+        if (frame.isLaidOut()) {
+            refresh();
+            frame.post(automaticCheck);
+        } else {
+            pendingCheck = OneShotPreDrawListener.add(frame, () -> {
+                pendingCheck = null;
+                frame.post(automaticCheck);
+            });
+        }
+        taskNotificationSettings.refresh();
+        if (engine.readyUrl != null) TaskNotifications.get(this).requestOnce(this);
+    }
+    @Override protected void onPause() {
+        if (pendingCheck != null) { pendingCheck.removeListener(); pendingCheck = null; }
+        frame.removeCallbacks(automaticCheck);
+        PhoneControl.get(this).background(this); super.onPause();
+    }
     void showPhonePermissions() { PhonePermissions.show(this); }
     void phoneOverlayChanged(boolean shown) { if (ball != null) ball.setVisibility(shown ? View.INVISIBLE : View.VISIBLE); }
     private void routePhoneIntent() {
@@ -498,5 +546,16 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
     @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); if (focused && updates != null) updateObserver.run(); }
-    @Override protected void onDestroy() { updates.unlisten(updateObserver); updatesDialog.close(); ball.removeCallbacks(collapseBall); ball.animate().cancel(); engine.unlisten(observer); projectBrowser.close(); workspaceDialog.close(); logExporter.close(); permissionHelp.close(); webFiles.close(); webTaskEvents.close(); taskNotificationSettings.close(); systemFiles.close(); if (compatibilityScript != null) compatibilityScript.remove(); web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        frame.removeCallbacks(warmWeb); frame.removeCallbacks(automaticCheck);
+        updates.unlisten(updateObserver); updatesDialog.close(); ball.removeCallbacks(collapseBall); ball.animate().cancel();
+        engine.unlisten(observer); projectBrowser.close(); workspaceDialog.close(); logExporter.close();
+        permissionHelp.close(); taskNotificationSettings.close();
+        if (web != null) {
+            webFiles.close(); webTaskEvents.close(); systemFiles.close();
+            if (compatibilityScript != null) compatibilityScript.remove();
+            frame.removeView(web); web.destroy();
+        }
+        super.onDestroy();
+    }
 }

@@ -78,6 +78,30 @@ public class ArchiveInstallerTest {
         extract(archive(file("original", "1234"), hard("copy", "original")), root, 0, new TestFiles(), 8);
         assertEquals("1234", IO.text(new File(root, "copy")));
     }
+    @Test public void sharedBufferPreservesEntryBoundariesAcrossFilesAndHardLinks() throws Exception {
+        File root = temporary.newFolder();
+        byte[] data = new byte[128 * 1024 + 1];
+        new Random(42).nextBytes(data);
+        String large = Base64.getEncoder().encodeToString(data);
+        extract(archive(file("node/bin/large", large), file("node/bin/empty", ""),
+            file("node/bin/tiny..txt", "abc"), file("node/lib/other", "x"),
+            hard("node/bin/copy", "node/bin/large"), hard("node/bin/small", "node/bin/tiny..txt")),
+            root, 1, new TestFiles(), 2L * large.length() + 7);
+        assertEquals(large, IO.text(new File(root, "bin/large")));
+        assertEquals("", IO.text(new File(root, "bin/empty")));
+        assertEquals("abc", IO.text(new File(root, "bin/tiny..txt")));
+        assertEquals("x", IO.text(new File(root, "lib/other")));
+        assertEquals(large, IO.text(new File(root, "bin/copy")));
+        assertEquals("abc", IO.text(new File(root, "bin/small")));
+    }
+    @Test public void repeatedDirectoryStillChecksEachPathBeforeStripping() throws Exception {
+        File root = temporary.newFolder();
+        File archive = archive(file("node/bin/first", "safe"), file("../bin/second", "unsafe"));
+        IOException error = assertThrows(IOException.class, () -> extract(archive, root, 1, new TestFiles(), 1024));
+        assertTrue(error.getMessage().contains("路径穿越"));
+        assertEquals("safe", IO.text(new File(root, "bin/first")));
+        assertFalse(new File(root, "bin/second").exists());
+    }
     @Test public void rejectsMissingSourcesAndCycles() throws Exception {
         for (Entry[] entries : new Entry[][] {
             {hard("copy", "missing")}, {hard("a", "b"), hard("b", "a")}, {hard("a", "a")}

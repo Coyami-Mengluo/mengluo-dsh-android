@@ -13,8 +13,8 @@ public final class DeviceForegroundListener extends RunListener {
     @Override public void testStarted(Description description) throws Exception {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         String packageName = instrumentation.getTargetContext().getPackageName();
-        if (!"ai.mengluo.dsh.android".equals(packageName)) {
-            throw new IllegalStateException("Foreground preparation only supports the regular client test package");
+        if (!"ai.mengluo.dsh.android".equals(packageName) && !"ai.mengluo.dsh.android.phoneprobe".equals(packageName)) {
+            throw new IllegalStateException("Unexpected foreground test package");
         }
         var automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         String command = "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "

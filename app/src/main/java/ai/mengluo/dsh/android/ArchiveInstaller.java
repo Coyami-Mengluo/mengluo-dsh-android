@@ -14,6 +14,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 /** Extract only verified archives into a fresh application-private staging directory. */
 final class ArchiveInstaller {
     private static final long MAX_EXTRACTED_BYTES = 2L * 1024 * 1024 * 1024;
+    private static final int BUFFER_SIZE = 64 * 1024;
     interface FileOperations {
         void chmod(File file, int mode) throws Exception;
         void symlink(String source, File target) throws Exception;
@@ -29,7 +30,7 @@ final class ArchiveInstaller {
         cancellation.check();
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (InputStream input = new FileInputStream(file)) {
-            byte[] bytes = new byte[64 * 1024]; int length;
+            byte[] bytes = new byte[BUFFER_SIZE]; int length;
             while ((length = input.read(bytes)) != -1) { cancellation.check(); digest.update(bytes, 0, length); }
         }
         cancellation.check();
@@ -54,8 +55,13 @@ final class ArchiveInstaller {
         if (stripComponents < 0 || maxBytes < 0) throw new IllegalArgumentException("Invalid extraction limits");
         ArrayList<String[]> hardLinks = new ArrayList<>(), symbolicLinks = new ArrayList<>();
         Map<File, Integer> regularFiles = new HashMap<>();
+        byte[] buffer = new byte[BUFFER_SIZE];
+        File lastDirectory = null;
         long total = 0; int count = 0;
-        try (TarArchiveInputStream tar = new TarArchiveInputStream(new GZIPInputStream(new FileInputStream(archive)))) {
+        // Batch both compressed reads and the tar reader's small header and padding reads.
+        try (InputStream input = new FileInputStream(archive);
+             GZIPInputStream gzip = new GZIPInputStream(input, BUFFER_SIZE);
+             TarArchiveInputStream tar = new TarArchiveInputStream(new BufferedInputStream(gzip, BUFFER_SIZE))) {
             TarArchiveEntry entry;
             while ((entry = tar.getNextEntry()) != null) {
                 cancellation.check();
@@ -64,6 +70,7 @@ final class ArchiveInstaller {
                 File target = RuntimePolicy.inside(root, name);
                 if (entry.isDirectory()) {
                     if (!target.isDirectory() && !target.mkdirs()) throw new IOException("无法创建目录：" + name);
+                    lastDirectory = target;
                 } else if (entry.isSymbolicLink() || entry.isLink()) {
                     String link = entry.getLinkName();
                     if (link.indexOf('\0') >= 0) throw new IOException("无效链接");
@@ -72,9 +79,13 @@ final class ArchiveInstaller {
                 } else if (entry.isFile()) {
                     total = addSize(total, entry.getSize(), maxBytes);
                     File parent = target.getParentFile();
-                    if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("无法创建父目录");
+                    // Skip only the redundant mkdir check, never the canonical or link checks.
+                    if (!parent.equals(lastDirectory)) {
+                        if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("无法创建父目录");
+                        lastDirectory = parent;
+                    }
                     if (Files.isSymbolicLink(target.toPath())) throw new IOException("拒绝覆盖链接");
-                    try (OutputStream output = new FileOutputStream(target)) { copy(tar, output, cancellation); }
+                    try (OutputStream output = new FileOutputStream(target)) { copy(tar, output, buffer, cancellation); }
                     int mode = entry.getMode() & 0777;
                     files.chmod(target, mode);
                     regularFiles.put(target, mode);
@@ -99,7 +110,7 @@ final class ArchiveInstaller {
                 total = addSize(total, Files.size(source.toPath()), maxBytes);
                 try (InputStream input = Files.newInputStream(source.toPath(), LinkOption.NOFOLLOW_LINKS);
                      OutputStream output = Files.newOutputStream(target.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW)) {
-                    copy(input, output, cancellation);
+                    copy(input, output, buffer, cancellation);
                 }
                 files.chmod(target, mode);
                 regularFiles.put(target, mode);
@@ -111,8 +122,8 @@ final class ArchiveInstaller {
         for (String[] link : symbolicLinks) { cancellation.check(); files.symlink(link[1], newLinkTarget(root, link[0])); }
         cancellation.check();
     }
-    private static void copy(InputStream input, OutputStream output, OperationCancellation cancellation) throws IOException {
-        byte[] bytes = new byte[64 * 1024]; int length;
+    private static void copy(InputStream input, OutputStream output, byte[] bytes, OperationCancellation cancellation) throws IOException {
+        int length;
         while ((length = input.read(bytes)) != -1) { cancellation.check(); output.write(bytes, 0, length); }
     }
     private static File newLinkTarget(File root, String name) throws IOException {
@@ -129,7 +140,9 @@ final class ArchiveInstaller {
     private static String entryPath(String name, int stripComponents) throws IOException {
         if (name.indexOf('\0') >= 0 || name.indexOf('\\') >= 0 || name.startsWith("/"))
             throw new IOException("拒绝无效归档路径");
-        for (String part : name.split("/")) if (part.equals("..")) throw new IOException("拒绝归档路径穿越");
+        if (name.contains("..")) {
+            for (String part : name.split("/")) if (part.equals("..")) throw new IOException("拒绝归档路径穿越");
+        }
         while (name.startsWith("./")) name = name.substring(2);
         for (int i = 0; i < stripComponents; i++) name = name.contains("/") ? name.substring(name.indexOf('/') + 1) : "";
         return name;

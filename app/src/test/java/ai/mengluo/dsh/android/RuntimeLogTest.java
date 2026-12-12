@@ -9,6 +9,74 @@ import static org.junit.Assert.*;
 public class RuntimeLogTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private String snapshot(RuntimeLog log) throws Exception { return new String(log.snapshot("test"), StandardCharsets.UTF_8); }
+    @Test public void firstTailLoadsOnlyNeededHistoryAndCachesIt() throws Exception {
+        File directory = temporary.newFolder();
+        File newest = new File(directory, "runtime-0.log"), older = new File(directory, "runtime-1.log");
+        String line = "[2026-10-02T12:34:56.123Z] 运行日志 中文 DEEPSEEK_API_KEY=test-secret\n";
+        String history = line.repeat(2000);
+        IO.text(newest, history);
+        IO.text(older, "unneeded\n");
+        try (RuntimeLog log = new RuntimeLog(directory)) {
+            // Change equal-length content before first use. The older segment need not be read.
+            history = history.replace("运行日志", "安装日志");
+            IO.text(newest, history);
+            IO.text(older, "");
+            String clean = RuntimePolicy.redact(history);
+            String expected = clean.substring(clean.length() - 64_000);
+            assertEquals(expected, log.tail());
+            assertFalse(log.tail().contains("test-secret"));
+            IO.text(newest, "");
+            assertEquals(expected, log.tail());
+        }
+    }
+    @Test public void rotationBeforeFirstTailKeepsOldAndNewEntriesOnceInOrder() throws Exception {
+        File directory = temporary.newFolder();
+        try (RuntimeLog log = new RuntimeLog(directory, 128)) {
+            log.append("oldest-" + "a".repeat(60));
+            log.append("previous-" + "b".repeat(60));
+        }
+        try (RuntimeLog log = new RuntimeLog(directory, 128)) {
+            log.append("current-" + "c".repeat(60));
+            String first = log.tail();
+            assertTrue(first.contains("oldest-"));
+            assertTrue(first.indexOf("oldest-") < first.indexOf("previous-"));
+            assertTrue(first.indexOf("previous-") < first.indexOf("current-"));
+            assertEquals(first.indexOf("current-"), first.lastIndexOf("current-"));
+            assertTrue(snapshot(log).endsWith(first));
+            log.append("after");
+            assertTrue(log.tail().startsWith(first));
+            assertTrue(log.tail().endsWith("after\n"));
+        }
+    }
+    @Test public void partialUtf8AndCredentialAtReadBoundaryNeverLeak() throws Exception {
+        File directory = temporary.newFolder();
+        String prefix = "[2026-10-02T12:34:56Z] ";
+        String history = (prefix + "中文".repeat(50) + "\n").repeat(700)
+            + prefix + "SOME_API_KEY=" + "sensitive".repeat(16000) + "\n"
+            + prefix + "finished\n";
+        IO.text(new File(directory, "runtime-0.log"), history);
+        try (RuntimeLog log = new RuntimeLog(directory)) {
+            String clean = RuntimePolicy.redact(history);
+            assertEquals(clean.substring(clean.length() - 64_000), log.tail());
+            assertFalse(log.tail().contains("sensitive"));
+            assertTrue(log.tail().contains("SOME_API_KEY=[REDACTED]"));
+        }
+    }
+    @Test public void lazyReadFailurePreservesRecentLogsAndRedactedExport() throws Exception {
+        File directory = temporary.newFolder();
+        File previous = new File(directory, "runtime-1.log");
+        IO.text(previous, "old\n");
+        try (RuntimeLog log = new RuntimeLog(directory)) {
+            log.append("recent ?token=hidden");
+            IO.text(previous, "");
+            assertTrue(log.tail().contains("内存"));
+            log.append("after-failure");
+            String exported = snapshot(log);
+            assertTrue(exported.contains("recent"));
+            assertTrue(exported.contains("after-failure"));
+            assertFalse(exported.contains("hidden"));
+        }
+    }
     @Test public void persistsAcrossRestartAndRedactsBeforeDiskWrite() throws Exception {
         File directory = temporary.newFolder();
         try (RuntimeLog log = new RuntimeLog(directory)) {
@@ -19,6 +87,8 @@ public class RuntimeLogTest {
             log.append("new-session 安装失败"); String value = snapshot(log);
             assertTrue(value.contains("old-session")); assertTrue(value.contains("new-session 安装失败"));
             assertTrue(value.indexOf("old-session") < value.indexOf("new-session"));
+            assertTrue(value.endsWith(log.tail()));
+            assertTrue(log.tail().contains("old-session"));
             assertFalse(value.contains("secret123")); assertFalse(value.contains("sk-abcdefghijklmnop"));
         }
     }

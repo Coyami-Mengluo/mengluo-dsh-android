@@ -63,6 +63,8 @@ public class DeviceSmokeTest {
         CountDownLatch done = new CountDownLatch(1); AtomicReference<String> value = new AtomicReference<>();
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             WebView web = activity.findViewById(android.R.id.content).findViewWithTag("harness-web");
+            // readyUrl is published on the backend thread before the main-thread observer runs.
+            if (web == null) { value.set("WebView pending"); done.countDown(); return; }
             web.evaluateJavascript(script, response -> { value.set(response); done.countDown(); });
         });
         assertTrue("WebView did not answer", done.await(5, TimeUnit.SECONDS));

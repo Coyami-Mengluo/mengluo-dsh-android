@@ -72,6 +72,8 @@ node scripts/verify-apk.mjs arm64-v8a
 
 设备集成测试运行在 App UID 内，检查解压安装、Node 执行代码写文件、npm/pnpm 镜像、Harness HTTP 与前端就绪及停止后保留文件。不消耗模型额度，不替代真实模型工具调用、后台保活或真实手机测试。
 
+在下方独立测试包的 `NodeUpgradeTest` 中传入 `-e benchmark true` 和离线 Harness 归档散列，可记录基础环境解压、Node.js 更新、隔离启动检查和 4 次启动到页面就绪的毫秒数。比较时保持手机解锁、测试应用在前台，使用同一份归档。离线数据不含公网下载和完整的 npm 安装时间。
+
 `AptSetupDeviceTest` 可通过 instrumentation 参数 `aptFixturePath` 指定已校验的 Ubuntu Base 归档，在全新缓存目录中测试真实依赖安装。测试专用 seccomp 过滤器仅拒绝该子进程树的原生 `link/linkat`：先确认关闭兼容会出现 `status-old: Permission denied`，再确认开启兼容后同一失败数据库可以恢复、软件包可以安装和升级。过滤器按实际 ELF 架构选择，避免模拟器伪装的 `uname` 误导；不改 SELinux、不申请 Root，也不操作用户的包数据库。`UpgradeRetentionTest` 的 `upgradeRetentionPhase=prepare/verify` 可在覆盖安装前后核对运行版本状态、临时项目文件和下载源保留情况。
 
 设备测试目标保存在不提交 Git 的 `.tools/test-device.json`，例如：

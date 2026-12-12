@@ -5,6 +5,8 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.view.View;
 import android.view.inspector.WindowInspector;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
 import android.widget.FrameLayout;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -19,10 +21,47 @@ import static org.junit.Assert.*;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Synthetic insets exercise gesture/three-button/IME cases even on emulators hiding their navbar. */
 @RunWith(AndroidJUnit4.class)
 public class UiInsetsTest {
+    @Test public void homeDefersWebViewAndMenuCreatesOneSecureBrowser() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        Engine engine = Engine.get(instrumentation.getTargetContext());
+        org.junit.Assume.assumeTrue("A running Harness needs the WebView immediately", !engine.busy && engine.readyUrl == null);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                View root = activity.findViewById(android.R.id.content);
+                assertNull(root.findViewWithTag("harness-web"));
+                assertEquals(View.VISIBLE, root.findViewWithTag("home").getVisibility());
+            });
+            scenario.recreate(); // Closing the home screen without ever creating a WebView must be safe.
+            AtomicReference<WebView> first = new AtomicReference<>();
+            for (int i = 0; i < 2; i++) {
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    if (first.get() == null) assertNull(root.findViewWithTag("harness-web"));
+                    root.findViewWithTag("menu-ball").performClick();
+                    WebView web = root.findViewWithTag("harness-web");
+                    assertNotNull(web);
+                    if (first.get() == null) first.set(web);
+                    else assertSame(first.get(), web);
+                    assertEquals(View.GONE, web.getVisibility());
+                    assertFalse(web.getSettings().getAllowFileAccess());
+                    assertFalse(web.getSettings().getAllowContentAccess());
+                    assertEquals(WebSettings.MIXED_CONTENT_NEVER_ALLOW, web.getSettings().getMixedContentMode());
+                    assertFalse(web.getSettings().supportMultipleWindows());
+                });
+                instrumentation.waitForIdleSync();
+                scenario.onActivity(activity -> assertTrue("Zoom controls must be usable before launch",
+                    WindowInspector.getGlobalWindowViews().stream().anyMatch(view -> view.findViewWithTag("page-zoom") != null)));
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+                instrumentation.waitForIdleSync();
+            }
+        }
+    }
+
     @Test public void rootAndFloatingMenuStayInSafeArea() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             checkRoot(scenario, Insets.of(0, 32, 0, 24), Insets.of(16, 0, 16, 48), 0);

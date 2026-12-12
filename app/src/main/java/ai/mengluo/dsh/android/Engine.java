@@ -25,6 +25,7 @@ final class Engine {
     final WorkspaceStore workspaces;
     private final File stateFile;
     final RuntimeStore versions;
+    private final ProotAcceleration acceleration = new ProotAcceleration();
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final ExecutorService readers = Executors.newCachedThreadPool();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -122,7 +123,8 @@ final class Engine {
                 cancellation.check();
                 progress.accept("检查下载源及 Harness 目标版本 · " + source.title);
                 RegistryClient.Release release = RegistryClient.official(targetVersion, cancellation);
-                RegistryClient.checkVersion(source, RegistryClient.NAME, targetVersion, cancellation);
+                if (source != DownloadSource.OFFICIAL)
+                    RegistryClient.checkVersion(source, RegistryClient.NAME, targetVersion, cancellation);
                 cancelled(epoch);
                 String nodeKey = prepareRuntime(source, progress, cancellation);
                 progress.accept("检查 Node.js");
@@ -216,8 +218,8 @@ final class Engine {
     private void extract(JSONObject asset, File target, int strip, DownloadSource source, Consumer<String> progress,
                          OperationCancellation cancellation) throws Exception {
         File copy = RuntimeAssets.obtain(context.getCacheDir(), asset, source, progress, cancellation);
-        progress.accept("校验并解压 " + asset.getString("name"));
-        ArchiveInstaller.verify(copy, asset.getString("sha256"), cancellation);
+        // obtain verifies both cache hits and downloads before returning the private archive.
+        progress.accept("解压 " + asset.getString("name"));
         ArchiveInstaller.extract(copy, target, strip, progress, cancellation);
         cancellation.check();
         copy.delete();
@@ -230,11 +232,8 @@ final class Engine {
         File directory = RuntimePolicy.inside(rootfs, guest.substring(1)); directory.mkdirs();
         File config = new File(directory, "npmrc"); IO.text(config, ""); IO.text(new File(directory, "npmrc.global"), "");
         try (InputStream in = context.getAssets().open("runtime-verify.mjs")) { IO.text(new File(directory, "verify.mjs"), new String(IO.bytes(in), StandardCharsets.UTF_8)); }
-        ArrayList<String> args = npmArguments(guest, "install", DownloadSource.OFFICIAL);
-        args.add("--package-lock-only"); args.add("@deepseek-ai/dsh@" + release.version);
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(30);
-        event(epoch, "解析官方依赖 · " + release.version + " · 安装上限 30 分钟");
-        run(args, remaining(deadline), epoch, nodeKey);
+        prepareLock(directory, guest, RegistryClient.NAME, release.version, release.integrity, deadline, epoch, nodeKey);
         run(List.of("/opt/node/bin/node", guest + "/verify.mjs", guest, release.version, release.integrity), 30, epoch, nodeKey);
         String trustedLock = IO.text(new File(directory, "package-lock.json"));
         event(epoch, "下载并安装 " + release.version + " · " + source.title + " · 复用 npm 缓存");
@@ -244,13 +243,10 @@ final class Engine {
         String manager = pkg.optString("packageManager", "pnpm@" + RegistryClient.PNPM_VERSION);
         if (!manager.matches("pnpm@[0-9]+\\.[0-9]+\\.[0-9]+(?:\\+sha[0-9]+\\.[a-fA-F0-9]+)?")) throw new IOException("新版配套包管理器尚不支持，请更新客户端");
         String pnpm = manager.substring(5).split("\\+", 2)[0]; UpdatePolicy.version(pnpm);
-        RegistryClient.checkVersion(source, "pnpm", pnpm, cancellation);
-        event(epoch, "解析官方配套 pnpm " + pnpm);
+        String pnpmIntegrity = RegistryClient.checkVersion(source, "pnpm", pnpm, cancellation);
         new File(directory, "tools").mkdirs();
         IO.text(new File(directory, "tools/npmrc"), ""); IO.text(new File(directory, "tools/npmrc.global"), "");
-        ArrayList<String> tools = npmArguments(guest + "/tools", "install", DownloadSource.OFFICIAL);
-        tools.add("--package-lock-only"); tools.add("pnpm@" + pnpm);
-        run(tools, remaining(deadline), epoch, nodeKey);
+        prepareLock(new File(directory, "tools"), guest + "/tools", "pnpm", pnpm, pnpmIntegrity, deadline, epoch, nodeKey);
         String toolsLock = IO.text(new File(directory, "tools/package-lock.json"));
         event(epoch, "下载配套 pnpm " + pnpm + " · " + source.title);
         run(npmArguments(guest + "/tools", "ci", source), remaining(deadline), epoch, nodeKey);
@@ -260,6 +256,19 @@ final class Engine {
         run(List.of("/opt/node/bin/node", "--expose-internals", slot.cli(), "--version"), 60, epoch, nodeKey);
         return slot;
     }
+    private void prepareLock(File directory, String guest, String name, String version, String integrity,
+                             long deadline, long epoch, String nodeKey) throws Exception {
+        cancelled(epoch);
+        if (InstallLocks.stage(context.getAssets(), directory, name, version, integrity)) {
+            note("[install] 复用官方依赖锁 " + name + " " + version);
+            return;
+        }
+        event(epoch, "解析官方依赖 · " + name + " " + version);
+        ArrayList<String> args = npmArguments(guest, "install", DownloadSource.OFFICIAL);
+        args.add("--package-lock-only");
+        args.add(name + "@" + version);
+        run(args, remaining(deadline), epoch, nodeKey);
+    }
     private int remaining(long deadline) throws IOException {
         int seconds = (int) TimeUnit.NANOSECONDS.toSeconds(deadline - System.nanoTime());
         if (seconds <= 0) throw new IOException("npm 安装已超过 30 分钟，原版本保留");
@@ -268,7 +277,8 @@ final class Engine {
     private ArrayList<String> npmArguments(String prefix, String verb, DownloadSource source) {
         return new ArrayList<>(List.of("/opt/node/bin/node", "/opt/node/lib/node_modules/npm/bin/npm-cli.js", verb,
             "--prefix", prefix, "--omit=dev", "--ignore-scripts", "--save-exact", "--package-lock=true", "--engine-strict=true",
-            "--audit=false", "--fund=false", "--loglevel=http", "--registry=" + source.registry, "--replace-registry-host=npmjs",
+            "--audit=false", "--fund=false", "--no-update-notifier", "--loglevel=warn",
+            "--registry=" + source.registry, "--replace-registry-host=npmjs",
             "--userconfig=" + prefix + "/npmrc", "--globalconfig=" + prefix + "/npmrc.global", "--cache=/root/.npm"));
     }
     void rollback() {
@@ -355,14 +365,16 @@ final class Engine {
             "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "TMPDIR=/tmp", "DEBIAN_FRONTEND=noninteractive",
             "PATH=" + RuntimePolicy.GUEST_PATH, "DSH_HOME=/root/.dsh", "DSH_TELEMETRY_DISABLED=1"));
         args.addAll(downloadSource.packageEnvironment());
-        args.addAll(nativeEnvironment);
-        args.addAll(command);
         ProcessBuilder builder = new ProcessBuilder(args).directory(context.getFilesDir()).redirectErrorStream(true);
         ProotLibraries.configure(builder, new File(libs), new File(context.getCodeCacheDir(), "proot-host-libs"));
         builder.environment().put("PROOT_LOADER", libs + "/libproot-loader.so");
         builder.environment().put("PROOT_TMP_DIR", context.getCacheDir().getPath());
-        builder.environment().put("PROOT_NO_SECCOMP", "1");
         ProotCompatibility.configure(builder, rootfs);
+        if (acceleration.enabled(builder, command.get(0), context.getCacheDir()))
+            builder.environment().remove("PROOT_NO_SECCOMP");
+        else builder.environment().put("PROOT_NO_SECCOMP", "1");
+        builder.command().addAll(nativeEnvironment);
+        builder.command().addAll(command);
         return RuntimeProcesses.launch(builder, context.getCacheDir());
     }
     private void consume(Process process, Consumer<String> line) {
@@ -392,6 +404,7 @@ final class Engine {
     void start() {
         synchronized (this) { if (busy || backend != null) return; if (!installed()) { event("请先安装本地运行环境"); return; } busy = true; }
         long epoch = generation;
+        long started = System.nanoTime();
         note("[runtime] 正在启动 Harness " + currentVersion());
         event("正在启动本机 Harness");
         work.execute(() -> {
@@ -418,7 +431,8 @@ final class Engine {
                                 synchronized (Engine.this) {
                                     if (epoch == generation && backend == process && process.isAlive() && readyUrl == null) {
                                         readyUrl = url; busy = false;
-                                        note("[runtime] Harness 启动成功，页面检查通过");
+                                        note("[runtime] Harness 启动成功，页面检查通过 · " +
+                                            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) + " ms");
                                         event("Harness 已在本机运行");
                                     }
                                 }
@@ -438,6 +452,7 @@ final class Engine {
         boolean current = backend == process && generation == epoch;
         note("[runtime] Harness 已退出，退出码 " + code + (current ? "（进程自行结束）" : "（已请求停止）"));
         if (current) {
+            if (readyUrl == null) acceleration.disable();
             PhoneControl.get(context).runtimeStopped();
             backend = null; readyUrl = null; busy = false;
             event("Harness 已停止（" + code + "），工作区与安装版本保留");
@@ -445,6 +460,7 @@ final class Engine {
     }
     synchronized void startupTimedOut(Process process, long epoch) {
         if (backend != process || generation != epoch || readyUrl != null) return;
+        acceleration.disable();
         note("[runtime] Harness 启动超时：超过 120 秒仍未通过页面检查，正在停止本次进程");
         stop();
         event("启动超过 120 秒，请查看日志");
